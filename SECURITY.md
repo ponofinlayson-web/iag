@@ -2,38 +2,40 @@
 
 ## Supported versions
 
-| Version | Supported |
-| ------- | --------- |
-| 0.3.x   | yes |
+IAG has one supported line: the latest release on `main` (currently v0.3.0).
+Security fixes land on `main` and ship with the next release; there are no
+backport branches.
 
 ## Reporting a vulnerability
 
-We take security reports seriously. IAG is an identity and access governance
-product - vulnerabilities in authentication, audit integrity, or access
-enforcement are treated as critical.
+Please report security issues **privately** — do not open a public issue.
 
-**Do not open a public issue for security problems.**
+- **Preferred:** use GitHub's private vulnerability reporting on this repo
+  (**Security** tab → **Report a vulnerability**). You'll be able to track
+  the report and coordinate a fix before anything is public.
+- Include: what's affected, how to reproduce it, and the impact you believe
+  it has. PoC code is welcome.
 
-Instead, use one of these channels:
+## What happens next
 
-- **GitHub private vulnerability reporting** (preferred): Security tab ->
-  "Report a vulnerability". Enable it via repository Settings if it is not
-  yet active.
-- Email: security@iam-simplified.com
+- You'll get an acknowledgement, typically within a few days. IAG is
+  maintained by a single maintainer, so response times are best-effort —
+  critical issues (auth bypass, audit-chain forgery, credential exposure)
+  jump the queue.
+- Fixes ship as normal PRs (tests required); you're credited in the release
+  notes unless you prefer otherwise.
 
-Please include:
+## Scope
 
-- The component and endpoint(s) involved
-- Steps or PoC to reproduce
-- Impact assessment (what an attacker gains)
+- **In scope:** the IAG backend, frontend, deployment stack (`compose.yaml`,
+  nginx config), and the scripts in this repo, as deployed by the docs in
+  `README.md`.
+- **Out of scope:** the public documentation site (docs.iam-simplified.com)
+  and marketing site (iam-simplified.com) — they host no IAG instance.
+- Good-faith research is welcome; please don't test against production
+  systems you don't own.
 
-You will receive an acknowledgment within 72 hours. Fixes for accepted
-reports ship in a patch release, and the reporter is credited in the release
-notes (opt-out available).
+## Disclosure
 
-## Disclosure timeline
-
-- Day 0: report received, acknowledged
-- Day 0-7: triage and severity assignment
-- Fix targeted for 30 days or sooner for critical issues
-- Coordinated public disclosure after the fix ships
+Please give a reasonable window (90 days is typical) for a fix before any
+public disclosure. Ask for more time if you need it — it'll be granted.

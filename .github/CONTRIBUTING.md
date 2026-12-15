@@ -75,6 +75,14 @@ frontend build.
 House rules: never push to `main` directly; keep PRs single-purpose;
 `uv run pytest -q` is the merge gate (290 tests).
 
+### Protected `main`
+
+`main` is protected: the `backend-tests` (full pytest gate) and
+`frontend-build` checks must pass, the branch must be up to date, and
+history is kept linear. Merging is squash-only (repo-enforced) and branches
+auto-delete on merge. Repo admins can bypass the gate — by convention they
+don't: everything lands through a PR.
+
 ## Commit style
 
 Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`).

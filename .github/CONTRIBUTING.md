@@ -40,6 +40,41 @@ locally it should pass in CI.
    assistance, tick the AI-assistance box - this is a disclosure convention
    for this project, not a judgment.
 
+## Day-to-day: local Git → GitHub
+
+All work happens locally on short-lived branches; `main` only moves by
+squash-merging a PR with green CI. The loop:
+
+    git sync                  # fetch --prune + checkout main + pull --ff-only
+    git wip fix/thing         # branch off fresh main
+    # work; verify as you go:
+    #   backend:  uv run pytest -q
+    #   frontend: npm run build
+    git add -A && git commit
+    git push                  # autoSetupRemote sets upstream on first push
+    git pr                    # gh pr create --fill --base main
+    git ship                  # squash-merge + delete remote branch (after CI)
+    git sync && git cleanup   # clean main, merged branches pruned
+
+Those are aliases from `~/.gitconfig` (machine setup, not repo content).
+To reproduce on a new machine:
+
+    git config --global pull.ff only
+    git config --global push.autoSetupRemote true
+    git config --global fetch.prune true
+    git config --global alias.sync '!git fetch --prune && git checkout main && git pull --ff-only'
+    git config --global alias.wip '!f() { git checkout main && git pull --ff-only && git checkout -b "$1"; }; f'
+    git config --global alias.pr '!gh pr create --fill --base main'
+    git config --global alias.ship '!gh pr merge --squash --delete-branch'
+    git config --global alias.cleanup '!git fetch --prune && git branch --merged main | grep -vE "^\*|main" | xargs -r git branch -d'
+
+One-time per machine: `gh auth login` (then `gh auth setup-git` for the
+credential helper), `uv` for the backend, Node 20+ (or Docker) for the
+frontend build.
+
+House rules: never push to `main` directly; keep PRs single-purpose;
+`uv run pytest -q` is the merge gate (290 tests).
+
 ## Commit style
 
 Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`).

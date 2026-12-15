@@ -117,6 +117,11 @@ DBs: 16 findings / 6 packages, ALL FIXED [V], 0 remain in both ecosystems.
   alembic; advisory published 2026-10-05, not yet ingested during the
   initial audit). Fixed via `uv lock --upgrade-package mako` → 1.4.3
   (first patched 1.4.2); pip-audit clean, 290/290 pytest; follow-up PR.
+- CODE SCANNING (same day): all 6 open CodeQL alerts addressed — #6
+  jinja2 autoescape-false in email_templates.py (plain-text emails;
+  explicit select_autoescape, identical behavior) and #1-5 incomplete-
+  url-substring-sanitization in test mocks (substring host check → exact
+  ==). 290/290 pytest; follow-up PR.
 
 ## Current status (2026-09-10, session 29 close) — AGENTS.md LANDED (PR #4)
 Reviewed + verified PR #4 (agents-md): all claims checked against
@@ -496,6 +501,10 @@ packaging (v0.1 tag + notes) - user's call on priority.
 - Post-merge: Dependabot rescan surfaced 1 new alert (Mako 1.4.1,
   CVE-2026-102991, Windows-only TemplateLookup traversal); fixed to 1.4.3
   in a follow-up PR (pip-audit clean, 290/290 pytest).
+- Code scanning: 6 CodeQL alerts cleared — jinja2 autoescape-false in
+  email_templates.py (explicit select_autoescape, behavior unchanged) and
+  5 incomplete-url-substring-sanitization in test mocks (host substring
+  check → exact equality). 290/290 pytest; follow-up PR.
 
 ### 2026-09-10 (session 29): PR #4 AGENTS.md review + merge
 - PR #4 (docs primer) reviewed, verified, polished (memory path is

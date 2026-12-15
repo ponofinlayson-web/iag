@@ -479,7 +479,7 @@ def _entra_transport(state):
         path = request.url.path
         params = request.url.params
         state.setdefault("calls", []).append(f"{request.method} {path}?{str(params)}")
-        if "login.microsoftonline.com" in request.url.host:
+        if request.url.host == "login.microsoftonline.com":
             return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
         filt = params.get("$filter") or ""
         if path.endswith("/users") and filt:

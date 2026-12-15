@@ -505,6 +505,10 @@ packaging (v0.1 tag + notes) - user's call on priority.
   email_templates.py (explicit select_autoescape, behavior unchanged) and
   5 incomplete-url-substring-sanitization in test mocks (host substring
   check → exact equality). 290/290 pytest; follow-up PR.
+- Dev workflow: clean clone at G:\iag; global git config (identity,
+  ff-only pulls, autoSetupRemote, prune) + aliases sync/wip/pr/ship/
+  cleanup; Node LTS installed locally; CONTRIBUTING.md documents the
+  local→GitHub loop (docs follow-up PR).
 
 ### 2026-09-10 (session 29): PR #4 AGENTS.md review + merge
 - PR #4 (docs primer) reviewed, verified, polished (memory path is

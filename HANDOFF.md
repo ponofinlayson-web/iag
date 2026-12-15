@@ -91,6 +91,39 @@ backend/tests/test_audit_tamper.py — raw-SQL mutation must break chain
 backend/pyproject.toml — deps + pytest config (pythonpath=["."])
 uv.lock + .venv exist — `uv sync` completed successfully [V]
 
+## Current status (2026-12-14, session 32 close) — OPEN ITEMS CLOSED + EVER-GREEN GUARDRAILS
+- PRs #17 (dev workflow) + #18 (docs sync) MERGED squash; main @ a99945f;
+  zero open PRs; live docs == repo source == KB [V].
+- Repo guardrails (one-time settings, ever-green) [V]: `main` protected —
+  required checks `backend-tests` (290 gate) + `frontend-build`, strict
+  (branch up to date), linear history, no force-push/delete; enforce_admins
+  = false so the solo maintainer keeps bypass (convention: don't use it).
+  Squash-only merges + auto-delete branch on merge = on. Private
+  vulnerability reporting + Dependabot auto security fixes = on.
+- Onboarding files (PR #19): SECURITY.md (was a BROKEN LINK in CONTRIBUTING
+  — now real, with PVR flow), CODE_OF_CONDUCT (CC v2.1), README links to
+  CONTRIBUTING + SECURITY + public docs site, CONTRIBUTING "Protected main"
+  note. Already present: PR template, issue templates, Conventional
+  Commits, AI-assistance disclosure convention.
+- KB: RAGFlow assistant "IAG Chat" created, bound to `iag-knowledge`
+  (single-thread Q&A over the KB — see `iag-00-overview.md`).
+
+### HOST ALERT — Linux checkout reconciliation runbook (run ON the Linux box)
+Linux primary checkout is ahead 6 / behind 2 with ~40 uncommitted docs-site
+files (Linux forge port, publish fixes, W1 minors, RUNBOOK-linux, nginx
+hardening, CSP fix) — never pushed. DO NOT discard. Sequence:
+1. `git fetch origin && git status` — inventory (expect ahead 6, dirty tree).
+2. Preserve everything WITHOUT touching main:
+   `git push origin HEAD:archive/linux-host-2026-12` (the 6 local commits),
+   then `git add -A && git commit -m "wip: docs-site work from Linux host"` and
+   push again to the same archive branch (the ~40 dirty files).
+3. `git sync` — main now contains the iag-docs sync (#18), so conflicts
+   surface HERE instead of silently regressing the live intro.
+4. Reconcile deliberately: the live intro (public-reader rewrite) wins;
+   port the valuable Linux-only work (RUNBOOK-linux, nginx hardening, CSP
+   fix, forge port) via a fresh branch + PR off updated main.
+5. Delete the archive branch only after that PR lands.
+
 ## Current status (2026-12-14, session 31 close) — PUBLIC DOCS VERIFIED, REPO SOURCE SYNCED
 End-to-end docs check [V]: live docs.iam-simplified.com == iag-docs main
 (972cd8f, CI green) — intro matches the public-reader rewrite (iag-docs
@@ -500,6 +533,16 @@ pass, any remaining deferred-list entries, UI polish, release
 packaging (v0.1 tag + notes) - user's call on priority.
 
 ## Session log (newest first)
+### 2026-12-14 (session 32): Open items closed; ever-green solo→team guardrails
+- Merged #17 + #18 (squash); main a99945f; live == repo == KB.
+- Repo hardening [V]: main protected (backend-tests + frontend-build
+  required, strict, linear, no force-push; admin bypass kept), squash-only,
+  auto-delete branches, private vuln reporting + auto security fixes on.
+- Onboarding: SECURITY.md (was broken link), CODE_OF_CONDUCT, README links,
+  CONTRIBUTING protected-main note (PR #19).
+- HOST ALERT: exact Linux reconciliation runbook recorded in current
+  status; execution remains a user action on that host.
+
 ### 2026-12-14 (session 31): Public docs verified end-to-end + repo source synced
 - Live docs.iam-simplified.com == iag-docs main (972cd8f, CI green);
   accuracy confirmed vs product: v0.3.0, 290/290 pytest, React 18.

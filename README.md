@@ -114,6 +114,10 @@ tested, not assumed).
   rules, troubleshooting
 - [SPECS/](SPECS/) — per-feature design specs (connectors, remediation,
   API keys, risk/reports/SIEM, SCIM/enforcement)
+- [CONTRIBUTING.md](.github/CONTRIBUTING.md) — dev setup, tests, PR conventions
+- [SECURITY.md](SECURITY.md) — how to report vulnerabilities
+- Public docs: [docs.iam-simplified.com](https://docs.iam-simplified.com) —
+  validated current-state administrator guide
 
 ## Status
 

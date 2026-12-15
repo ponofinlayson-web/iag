@@ -111,6 +111,12 @@ DBs: 16 findings / 6 packages, ALL FIXED [V], 0 remain in both ecosystems.
 - Host note: session ran on a NEW Windows host (`G:\iag-repo`, fresh
   clone), not the Linux primary checkout in the HOST ALERT below. This
   host had no git/gh — installed via winget (git 2.56.1, gh 2.106.1).
+- POST-MERGE ADDENDUM (same day): Dependabot's rescan (74s after merge)
+  surfaced 1 NEW alert — Mako 1.4.1, GHSA-5639-2j2p-m4mx / CVE-2026-102991
+  (medium, Windows-only TemplateLookup path traversal, transitive via
+  alembic; advisory published 2026-10-05, not yet ingested during the
+  initial audit). Fixed via `uv lock --upgrade-package mako` → 1.4.3
+  (first patched 1.4.2); pip-audit clean, 290/290 pytest; follow-up PR.
 
 ## Current status (2026-09-10, session 29 close) — AGENTS.md LANDED (PR #4)
 Reviewed + verified PR #4 (agents-md): all claims checked against
@@ -487,6 +493,9 @@ packaging (v0.1 tag + notes) - user's call on priority.
   build in node:24-alpine, browser smoke of login + deep-link routing.
 - Delivery: branch + PR from the fresh clone on the new Windows host
   (`gh auth login` was pending at commit time — see current status).
+- Post-merge: Dependabot rescan surfaced 1 new alert (Mako 1.4.1,
+  CVE-2026-102991, Windows-only TemplateLookup traversal); fixed to 1.4.3
+  in a follow-up PR (pip-audit clean, 290/290 pytest).
 
 ### 2026-09-10 (session 29): PR #4 AGENTS.md review + merge
 - PR #4 (docs primer) reviewed, verified, polished (memory path is

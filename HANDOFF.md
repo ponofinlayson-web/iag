@@ -91,6 +91,17 @@ backend/tests/test_audit_tamper.py — raw-SQL mutation must break chain
 backend/pyproject.toml — deps + pytest config (pythonpath=["."])
 uv.lock + .venv exist — `uv sync` completed successfully [V]
 
+## Current status (2026-12-15, session 35 close) — LOCAL-FIRST POSTURE ENGRAINED
+- User ratified the development philosophy: work locally without prod
+  restrictions; NEVER experiment in prod, NEVER be afraid to experiment
+  and build new features locally. Engraved in the durable rules:
+  AGENTS.md ("Development posture" section; the 8090 compose stack is now
+  documented as a LOCAL DEV stack — `down -v` fine, no prod exists) and
+  CONTRIBUTING.md ("Development posture" for public contributors).
+- Also fixed AGENTS.md drift: repo is PUBLIC (MIT) — it said "Private".
+- Codebase locality verified [V]: G:\iag is a full, non-shallow clone
+  (232 files, 3.9 MiB pack, tags v0.1.0-v0.3.0, main == origin @ 847314e).
+
 ## Current status (2026-12-14, session 33 close) — HOST ALERT CLOSED (LOST), TOPOLOGY CORRECTED
 - Mystery solved: the "Linux box" was an old Windows box with an OpenHands
   Docker (WSL) environment — wiped months ago. Unpushed docs work is
@@ -557,6 +568,15 @@ pass, any remaining deferred-list entries, UI polish, release
 packaging (v0.1 tag + notes) - user's call on priority.
 
 ## Session log (newest first)
+### 2026-12-15 (session 35): Local-first development posture engraved
+- User: work locally without prod restrictions — never experiment in
+  prod, never afraid to experiment and develop new features. Engraved in
+  AGENTS.md ("Development posture" section; 8090 stack reclassified as
+  LOCAL DEV — `down -v` fine; NO prod exists) + CONTRIBUTING.md public
+  version. Fixed AGENTS.md "Private" → public (MIT) drift.
+- Verified the whole codebase is local: G:\iag full clone, non-shallow,
+  232 files, all tags; G:\iag-docs docs clone.
+
 ### 2026-12-14 (session 34): Wrap-up — sirconstructures.com dead; local-only dev ratified
 - User: sirconstructures.com is dead (both Stellar plans now cancel
   candidates: iam-simplified.com Jan 2027, sirconstructures.com Jul 2027);

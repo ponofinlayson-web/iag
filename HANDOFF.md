@@ -91,6 +91,19 @@ backend/tests/test_audit_tamper.py — raw-SQL mutation must break chain
 backend/pyproject.toml — deps + pytest config (pythonpath=["."])
 uv.lock + .venv exist — `uv sync` completed successfully [V]
 
+## Current status (2026-12-14, session 31 close) — PUBLIC DOCS VERIFIED, REPO SOURCE SYNCED
+End-to-end docs check [V]: live docs.iam-simplified.com == iag-docs main
+(972cd8f, CI green) — intro matches the public-reader rewrite (iag-docs
+#3/#4); admin guide matches incl. 2026-08-26 validation evidence. Accuracy
+vs product: v0.3.0, 290/290 pytest, React 18 — all claims hold (session 30's
+dep/security work changed no product behavior).
+- DRIFT FOUND + FIXED: iag repo docs-site still had the PRE-rewrite intro —
+  the next forge publish would have REGRESSED the live intro. Synced
+  docs-site/{introduction,iag-admin}.mdx + docs.json <- iag-docs main
+  (intro = real content fix; admin + docs.json = formatting-only from
+  iag-docs CI #7, semantically identical; screenshots byte-identical).
+  Repo source now == published state.
+
 ## Current status (2026-12-14, session 30 close) — DEPENDABOT REMEDIATION
 Alerts page itself needs auth; audit replicated from OSV/npm/PyPI advisory
 DBs: 16 findings / 6 packages, ALL FIXED [V], 0 remain in both ecosystems.
@@ -487,6 +500,13 @@ pass, any remaining deferred-list entries, UI polish, release
 packaging (v0.1 tag + notes) - user's call on priority.
 
 ## Session log (newest first)
+### 2026-12-14 (session 31): Public docs verified end-to-end + repo source synced
+- Live docs.iam-simplified.com == iag-docs main (972cd8f, CI green);
+  accuracy confirmed vs product: v0.3.0, 290/290 pytest, React 18.
+- Fixed drift: docs-site intro was the pre-rewrite version (next forge
+  publish would have regressed the live intro); synced docs-site <-
+  iag-docs main via PR (intro content + formatting-only admin/docs.json).
+
 ### 2026-12-14 (session 30): Dependabot remediation — 16 findings fixed
 - Audited both ecosystems against OSV/npm/PyPI (Dependabot page needs
   auth): 16 findings / 6 packages; all remediated, 0 remain.

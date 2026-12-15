@@ -91,6 +91,21 @@ backend/tests/test_audit_tamper.py — raw-SQL mutation must break chain
 backend/pyproject.toml — deps + pytest config (pythonpath=["."])
 uv.lock + .venv exist — `uv sync` completed successfully [V]
 
+## Current status (2026-12-14, session 33 close) — HOST ALERT CLOSED (LOST), TOPOLOGY CORRECTED
+- Mystery solved: the "Linux box" was an old Windows box with an OpenHands
+  Docker (WSL) environment — wiped months ago. Unpushed docs work is
+  unrecoverable; the local prod stack died with it. Live docs were already
+  protected by the #18 sync BEFORE this was known. Full record in the
+  HOST ALERT section below.
+- Hosting topology [V]: iam-simplified.com = Cloudflare Pages project `iag`
+  (iag.pages.dev serves it; CF-Cache signature headers confirmed). Namecheap
+  = registrar + LEGACY Stellar shared hosting still serving the stale OLD
+  site at 198.54.121.225 (renewal Jan 2027 — cancel candidate; leave
+  sirconstructures.com alone). docs.iam-simplified.com = Mintlify. DNS =
+  Cloudflare. Dev host = THIS Windows machine; no other checkout exists.
+- SSH key `id_ed25519_iag` generated and ready for any future server;
+  currently unused (nothing to connect to).
+
 ## Current status (2026-12-14, session 32 close) — OPEN ITEMS CLOSED + EVER-GREEN GUARDRAILS
 - PRs #17 (dev workflow) + #18 (docs sync) MERGED squash; main @ a99945f;
   zero open PRs; live docs == repo source == KB [V].
@@ -108,21 +123,27 @@ uv.lock + .venv exist — `uv sync` completed successfully [V]
 - KB: RAGFlow assistant "IAG Chat" created, bound to `iag-knowledge`
   (single-thread Q&A over the KB — see `iag-00-overview.md`).
 
-### HOST ALERT — Linux checkout reconciliation runbook (run ON the Linux box)
-Linux primary checkout is ahead 6 / behind 2 with ~40 uncommitted docs-site
-files (Linux forge port, publish fixes, W1 minors, RUNBOOK-linux, nginx
-hardening, CSP fix) — never pushed. DO NOT discard. Sequence:
-1. `git fetch origin && git status` — inventory (expect ahead 6, dirty tree).
-2. Preserve everything WITHOUT touching main:
-   `git push origin HEAD:archive/linux-host-2026-12` (the 6 local commits),
-   then `git add -A && git commit -m "wip: docs-site work from Linux host"` and
-   push again to the same archive branch (the ~40 dirty files).
-3. `git sync` — main now contains the iag-docs sync (#18), so conflicts
-   surface HERE instead of silently regressing the live intro.
-4. Reconcile deliberately: the live intro (public-reader rewrite) wins;
-   port the valuable Linux-only work (RUNBOOK-linux, nginx hardening, CSP
-   fix, forge port) via a fresh branch + PR off updated main.
-5. Delete the archive branch only after that PR lands.
+### HOST ALERT — RESOLVED 2026-12-14 (session 33): WORK LOST, HOST GONE
+The "Linux primary checkout" was in fact a WSL/Docker (OpenHands) environment
+on an old Windows box; the user wiped that system months ago. The 6 unpushed
+commits + ~40 uncommitted docs-site files (Linux forge port, publish fixes,
+W1 minors, RUNBOOK-linux, nginx hardening, CSP fix) no longer exist anywhere
+reachable, and the local "production" docker stack + its Postgres volume
+died with the machine.
+- SAFE: everything pushed (main @ 6405e7b), live docs (iag-docs; the #18
+  sync landed BEFORE this was known — no regression), marketing site
+  (Cloudflare Pages, project `iag`), this KB, the G:\iag clone.
+- RE-DERIVE when needed: RUNBOOK-linux (rewrite when forge is next ported
+  off Windows), nginx hardening + CSP fix (re-apply on top of the committed
+  config), W1 minors (re-check against live iag-docs).
+- Reopen ONLY if a backup of that Windows box surfaces (a copy of the repo's
+  .git folder restores everything). User asked 2026-12-14; no backup known.
+- TOPOLOGY (corrected): there is NO Linux checkout. Dev = THIS Windows
+  machine (G:\iag). Namecheap = registrar + LEGACY Stellar shared hosting
+  (stale old site at 198.54.121.225; renewal Jan 2027 — cancel candidate).
+  iam-simplified.com = Cloudflare Pages project `iag` (iag.pages.dev).
+  docs.iam-simplified.com = Mintlify. DNS = Cloudflare.
+
 
 ## Current status (2026-12-14, session 31 close) — PUBLIC DOCS VERIFIED, REPO SOURCE SYNCED
 End-to-end docs check [V]: live docs.iam-simplified.com == iag-docs main
@@ -533,6 +554,15 @@ pass, any remaining deferred-list entries, UI polish, release
 packaging (v0.1 tag + notes) - user's call on priority.
 
 ## Session log (newest first)
+### 2026-12-14 (session 33): HOST ALERT resolved — host wiped, work lost; topology corrected
+- "Linux box" was a WSL/OpenHands-Docker env on an old Windows machine,
+  wiped months ago. 6 unpushed commits + ~40 dirty docs files unrecoverable;
+  no backup known (user to confirm). Live docs already protected (#18).
+- Verified hosting: site = Cloudflare Pages `iag`; Namecheap = registrar +
+  legacy Stellar (stale old site; renewal Jan 2027); docs = Mintlify.
+- Dev topology now Windows-only (G:\iag). Ed25519 key id_ed25519_iag ready
+  for any future server.
+
 ### 2026-12-14 (session 32): Open items closed; ever-green solo→team guardrails
 - Merged #17 + #18 (squash); main a99945f; live == repo == KB.
 - Repo hardening [V]: main protected (backend-tests + frontend-build

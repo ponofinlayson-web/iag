@@ -91,6 +91,27 @@ backend/tests/test_audit_tamper.py — raw-SQL mutation must break chain
 backend/pyproject.toml — deps + pytest config (pythonpath=["."])
 uv.lock + .venv exist — `uv sync` completed successfully [V]
 
+## Current status (2026-12-14, session 30 close) — DEPENDABOT REMEDIATION
+Alerts page itself needs auth; audit replicated from OSV/npm/PyPI advisory
+DBs: 16 findings / 6 packages, ALL FIXED [V], 0 remain in both ecosystems.
+- backend (uv.lock): certifi 2026.7.22→2026.11.20 (GHSA-6q48-6c7w-9gw2,
+  CRITICAL — compromised emSign CA keys bundled); pyasn1 0.6.4→0.6.5
+  (4× HIGH DoS CVE-2026-119194…97, via ldap3). Targeted `uv lock
+  --upgrade-package`; pyproject ranges untouched.
+- frontend (package.json + lockfile): vite ^5.4.3→^6.4.4 (resolved 6.4.6;
+  8 advisories incl. launch-editor RCE + server.fs.deny bypasses);
+  react-router-dom ^6.26.2→^7.18.3 (resolved 7.18.7; 5 advisories incl.
+  matchPath ReDoS + open redirects); transitive esbuild 0.21.5→0.25.12,
+  source-map-js 1.2.1→1.3.0.
+- Verification [V]: pip-audit clean; npm bulk-advisory query clean;
+  290/290 pytest; `npm ci` + `tsc -b` + `vite build` in node:24-alpine
+  (same as Dockerfile build stage); browser smoke — SPA login renders and
+  deep-link routing guards work. React Router 6→7 and Vite 5→6 are MAJOR
+  bumps; app uses only library-mode router APIs, zero source changes.
+- Host note: session ran on a NEW Windows host (`G:\iag-repo`, fresh
+  clone), not the Linux primary checkout in the HOST ALERT below. This
+  host had no git/gh — installed via winget (git 2.56.1, gh 2.106.1).
+
 ## Current status (2026-09-10, session 29 close) — AGENTS.md LANDED (PR #4)
 Reviewed + verified PR #4 (agents-md): all claims checked against
 repo state — 290 tests collected (count still exact), all referenced
@@ -455,6 +476,18 @@ pass, any remaining deferred-list entries, UI polish, release
 packaging (v0.1 tag + notes) - user's call on priority.
 
 ## Session log (newest first)
+### 2026-12-14 (session 30): Dependabot remediation — 16 findings fixed
+- Audited both ecosystems against OSV/npm/PyPI (Dependabot page needs
+  auth): 16 findings / 6 packages; all remediated, 0 remain.
+- Backend: certifi →2026.11.20 (critical CA compromise), pyasn1 →0.6.5
+  (4 HIGH DoS). Frontend: vite 5.4.21→6.4.6 (8 advisories),
+  react-router(-dom) 6.30.4→7.18.7 (5 advisories), esbuild →0.25.12,
+  source-map-js →1.3.0.
+- Verified: pip-audit 0, npm advisories 0, 290/290 pytest, `npm ci` +
+  build in node:24-alpine, browser smoke of login + deep-link routing.
+- Delivery: branch + PR from the fresh clone on the new Windows host
+  (`gh auth login` was pending at commit time — see current status).
+
 ### 2026-09-10 (session 29): PR #4 AGENTS.md review + merge
 - PR #4 (docs primer) reviewed, verified, polished (memory path is
   host-local), rebased onto 7804dca, squash-merged as 1c3a81b.

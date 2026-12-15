@@ -100,8 +100,11 @@ uv.lock + .venv exist — `uv sync` completed successfully [V]
 - Hosting topology [V]: iam-simplified.com = Cloudflare Pages project `iag`
   (iag.pages.dev serves it; CF-Cache signature headers confirmed). Namecheap
   = registrar + LEGACY Stellar shared hosting still serving the stale OLD
-  site at 198.54.121.225 (renewal Jan 2027 — cancel candidate; leave
-  sirconstructures.com alone). docs.iam-simplified.com = Mintlify. DNS =
+  site at 198.54.121.225 (renewal Jan 2027 — cancel candidate).
+  sirconstructures.com is DEAD per user (2026-12-14) — BOTH Stellar plans
+  are cancel candidates (Jan 2027 / Jul 2027). Local-only dev RATIFIED
+  (D15.11): this machine is the permanent home; no server planned.
+  docs.iam-simplified.com = Mintlify. DNS =
   Cloudflare. Dev host = THIS Windows machine; no other checkout exists.
 - SSH key `id_ed25519_iag` generated and ready for any future server;
   currently unused (nothing to connect to).
@@ -554,6 +557,13 @@ pass, any remaining deferred-list entries, UI polish, release
 packaging (v0.1 tag + notes) - user's call on priority.
 
 ## Session log (newest first)
+### 2026-12-14 (session 34): Wrap-up — sirconstructures.com dead; local-only dev ratified
+- User: sirconstructures.com is dead (both Stellar plans now cancel
+  candidates: iam-simplified.com Jan 2027, sirconstructures.com Jul 2027);
+  happy to develop locally only — no server, no collab. Guardrails stay
+  (zero-cost, ever-green); SSH key id_ed25519_iag parked for the future.
+  Ratified as D15.11 in the KB.
+
 ### 2026-12-14 (session 33): HOST ALERT resolved — host wiped, work lost; topology corrected
 - "Linux box" was a WSL/OpenHands-Docker env on an old Windows machine,
   wiped months ago. 6 unpushed commits + ~40 dirty docs files unrecoverable;

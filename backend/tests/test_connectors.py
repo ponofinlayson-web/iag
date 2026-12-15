@@ -158,7 +158,7 @@ def _entra_mock(member_by_id=None, next_link_users=None):
 
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if "login.microsoftonline.com" in request.url.host:
+        if request.url.host == "login.microsoftonline.com":
             return httpx.Response(200, json={
                 "access_token": "tok-1", "expires_in": 3600,
             })
@@ -208,7 +208,7 @@ def test_entra_validate_uses_token_cache(monkeypatch):
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if "login.microsoftonline.com" in request.url.host:
+        if request.url.host == "login.microsoftonline.com":
             calls["n"] += 1
             return httpx.Response(200, json={
                 "access_token": "tok-2", "expires_in": 3600,
@@ -232,7 +232,7 @@ def test_entra_validate_uses_token_cache(monkeypatch):
 
 def test_entra_validate_bad_secret(monkeypatch):
     def handler(request: httpx.Request) -> httpx.Response:
-        if "login.microsoftonline.com" in request.url.host:
+        if request.url.host == "login.microsoftonline.com":
             return httpx.Response(401, json={"error": "invalid_client"})
         return httpx.Response(404)
 
@@ -260,7 +260,7 @@ def test_entra_404_user_mid_sync(monkeypatch):
     gracefully, not a hard failure."""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if "login.microsoftonline.com" in request.url.host:
+        if request.url.host == "login.microsoftonline.com":
             return httpx.Response(200, json={
                 "access_token": "tok-3", "expires_in": 3600,
             })

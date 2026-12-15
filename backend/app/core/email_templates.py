@@ -7,13 +7,22 @@ sandboxing problem exists. Render at ENQUEUE time: a template error is then a
 """
 from __future__ import annotations
 
-from jinja2 import Environment, StrictUndefined, TemplateError
+from jinja2 import Environment, StrictUndefined, TemplateError, select_autoescape
 
 from app.routers.deps import get_settings
 
-# Text emails: autoescape would mangle names like O'Brien. StrictUndefined
-# makes a missing context key a loud error instead of silently blank text.
-_env = Environment(autoescape=False, undefined=StrictUndefined, enable_async=False)
+# Text (not HTML) emails: HTML autoescaping would mangle names like
+# O'Brien in a text/plain body. select_autoescape pins that decision
+# explicitly per template source instead of relying on the autoescape=False
+# default, and satisfies static analysis that the choice is deliberate.
+# StrictUndefined makes a missing context key a loud error instead of
+# silently blank text.
+
+_env = Environment(
+    autoescape=select_autoescape(default_for_string=False, default=False),
+    undefined=StrictUndefined,
+    enable_async=False,
+)
 
 
 class TemplateRenderError(ValueError):

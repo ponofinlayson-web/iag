@@ -12,10 +12,10 @@ do not re-litigate them; ratified changes are recorded in HANDOFF.md).
 
 IAG — self-hosted identity & access governance (clean-room v2; the v1
 codebase `D:\IAM-Simplified` / equivalent is read-only reference only,
-copy NO code from it). Private. Publishes a public docs site via a
+copy NO code from it). Public (MIT). Publishes a public docs site via a
 separate repo (see "docs-forge" below).
 
-- GitHub: `ponofinlayson-web/iag` (private). Default branch `main`.
+- GitHub: `ponofinlayson-web/iag` (public, MIT). Default branch `main`.
 - License MIT (2026-09). CI on ubuntu: backend `uv sync --frozen` then
   `uv run pytest tests/ -x -q` with `IAG_ENV=test`.
 
@@ -27,12 +27,27 @@ separate repo (see "docs-forge" below).
 - Frontend: `frontend/`, `npm run build` = `tsc -b && vite build`.
   `npm run dev` for the Vite dev server.
 - Full stack: `docker compose up -d --build` → port 8090. Compose
-  project name `iag`. **This is the production stack — treat as live;
-  ask the user before `down -v` or anything destructive.**
+  project name `iag`. On this machine it is a **LOCAL DEV stack** — no live
+  data; `docker compose down -v` is fine (the old production stack died
+  with the wiped dev host, 2026-12 — HANDOFF session 33).
 - Docs/validation stack: `compose.test.yaml` overlay, project
-  `iag-test`, port 8091. Use this for anything experimental.
+  `iag-test`, port 8091 — kept isolated so forge capture runs never
+  collide with the dev stack.
 - Backend tests are the gate: 290 passing as of v0.3.0; never merge
   with regressions.
+
+## Development posture (ratified 2026-12-15)
+
+**Local-first — experiment freely.** This machine is a sandbox: wipe
+volumes, break things, rebuild — git (`main` via PRs) is the only sacred
+state; stacks are cattle, not pets. **Never experiment in a designated
+production deployment — currently NONE exists.** A deployment becomes
+"production" only when explicitly designated in HANDOFF.md; it then gets
+its own environment, and experimentation stops there. Publishing public
+artifacts (docs via `forge publish`, marketing site via Cloudflare Pages)
+is a deliberate release act, not an experiment — keep it one. Fear of
+breaking prod must never slow local work; absence of prod must never
+leak into publish discipline.
 
 ## API shapes that have bitten agents (do not rediscover)
 

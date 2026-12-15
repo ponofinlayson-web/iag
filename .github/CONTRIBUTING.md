@@ -18,6 +18,16 @@ cd backend
 uv sync
 ```
 
+## Development posture
+
+Nothing in this repo is production. Build and experiment freely on your
+own machine — local stacks are disposable (`docker compose down -v` is
+fine). The protected things are `main` (PRs + CI) and the published
+artifacts (docs site, marketing site), which update only through their
+deliberate publish pipelines. If a real production deployment ever
+exists, it will be explicitly documented in HANDOFF.md — never experiment
+there.
+
 ## Running the tests
 
 The full backend suite runs without any external services:

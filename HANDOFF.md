@@ -371,9 +371,11 @@ STATUS 2026-12-22: P1 and P2 below were ALREADY DONE when re-tested
 P3 was closed in 2026-08 (connector PUT merge semantics). The list is
 empty of real work; what follows is genuinely new.
 
-Q1 (decision, blocks marketing refresh): version string. Site says v0.3.0,
-   main is 8 commits past the tag. See docs/marketing-site-refresh-plan.md
-   §5.1 — recommendation is to drop the version from the site, or cut v0.4.0.
+Q1 (decision, blocks marketing refresh): version string. Site says v0.3.0;
+   last tag is v0.3.0, and CHANGELOG already records an UNTAGGED [0.3.1]
+   (2026-08-29), so the real choice is 0.3.2 / 0.4.0 / drop it. See
+   docs/marketing-site-refresh-plan.md §5.1 (reviewed and corrected in
+   session 37: Option A is 0.3.2; Option C drops the version only).
 Q2 (decision): "Open-core" on the marketing site implies a proprietary
    edition that does not exist in this repo. Keep or drop?
 Q3 (publishing, needs explicit go-ahead): forge capture -> export ->
@@ -388,6 +390,24 @@ Q5 (product gap, NOT a bug — needs a decision): one Account carries exactly
    cannot represent "this account has 5 entitlements". Fixing it properly
    means a junction table + migration + a re-litigated REQUIREMENTS 3.3.
    Do NOT do this casually.
+Q6 (push, needs explicit go-ahead): branch
+   `hardening/upload-crash-source-update-auth-gate` holds 4 local commits
+   (01bca34, aa0e7e1, 9bdc6f4, 91bad78), 324 tests green, adversarially
+   reviewed by the OpenHands agent (3 passes + 2 verification passes, no
+   open blockers; replies in G:\projects\scratch\iag-review\replies).
+   NOT pushed - gh CLI is not installed on this host. Branch + PR per
+   AGENTS.md. The iag-docs clone has an uncommitted iag-admin.mdx mirror;
+   do not commit/publish it without the go-ahead in Q3.
+Q7 (engineering follow-ups the review deferred - "deferrable for push, not
+   for release): (a) IntegrityError -> rollback + 409 helper for the
+   SELECT-then-write races (create/update source name, concurrent uploads
+   to one source, SCIM settings cold-start seed) and `catalog_id` allocated
+   from a sequence/max(id) instead of count()+1 (REQUIREMENTS 3.4 pins
+   catalog ids unique); (b) machine-readable `code` on the must-change 403
+   (API-shape decision); (c) a password change does not invalidate other
+   sessions (stateless JWT; a `pwd_ver` claim would close it); (d) the S4
+   audit of db.add()+same-request SELECT paths given autoflush=False
+   (sync_worker, identities import, campaigns start are unaudited).
 
 DECISION STILL RATIFIED (2026-08-24): v0.3.0 tag STAYS on 779fe8e.
 Do NOT delete/retag. Remote tag untouched. Post-tag commits untagged.
@@ -575,6 +595,38 @@ pass, any remaining deferred-list entries, UI polish, release
 packaging (v0.1 tag + notes) - user's call on priority.
 
 ## Session log (newest first)
+
+### 2026-12-22 (session 37): OpenHands review loop - 2 more real bugs; docs saved from a generated-file trap
+- Handed session 36's work to the OpenHands agent for adversarial review
+  (bundle in G:\projects\scratch\iag-review; replies in replies/pass-*.md).
+  Three passes (sources.py, auth gate, marketing plan + docs) plus two
+  verification passes. Every claim was verified against the code before
+  acting; one was refuted (sync was claimed to ignore is_active;
+  sync_worker filters it).
+- **BUG 4 (dead end): the retype guard was unsatisfiable.** `put_connector`
+  stores json.dumps(config), so blanking every key leaves "{}" - truthy -
+  and nothing could clear it. `_stored_config()` tests parsed emptiness;
+  `DELETE /api/sources/{id}/connector` added (config + secret + schedule,
+  audited; not a cancel for an in-flight run). The guard also refuses while
+  a secret remains.
+- **BUG 5 (security): `change-password` accepted the same password**, so a
+  must-change user could make the temporary password permanent; failures did
+  not count toward lockout (unlimited current-password oracle). Both fixed.
+- Also: `entitlements_superseded` over-counted first assignments; PUT
+  sources null-vs-absent decided on model_fields_set; owner audit in
+  employee ids on both sides; the must-change allow-list is root_path-safe
+  with a segment-boundary guard; trigger_sync and put_connector use the
+  same emptiness rule.
+- **PROCESS BUG (would have shipped): docs-site/iag-admin.mdx is GENERATED
+  from docs/admin-guide.md** (forge export overwrites it). All of session
+  36's doc edits lived only in the MDX. Ported (80 content lines, verified
+  in both directions); rule added to AGENTS.md.
+- Marketing plan corrected: N placeholder instead of a hard-coded count,
+  0.3.1 already in CHANGELOG, site-before-docs order, no "self-hosted ·
+  self-hosted", unverifiable SHA dropped, index.html:154 is a mangled
+  OPENING figcaption (not a closing tag).
+- Tests 303 -> **324 passing**. Commits aa0e7e1, 9bdc6f4, 91bad78 on the
+  branch (not pushed). Nothing published.
 
 ### 2026-12-22 (session 36): Hardening pass on a live stack - 3 real bugs found
 - Brought the 8090 dev stack up from a clean volume (`gen_env.py` ->

@@ -52,6 +52,28 @@ def test_retype_blocked_while_connector_configured(admin_client, monkeypatch):
     assert "Clear the connector config" in r.json()["detail"]
 
 
+def test_retype_blocked_while_secret_remains(admin_client, monkeypatch):
+    """Blanking every config key empties the config but keeps the write-only
+    secret. A type-specific secret must not survive a retype either."""
+    sid = _csv_source(admin_client)
+    admin_client.put(f"/api/sources/{sid}", json={"source_type": "ldap"})
+    _connect(admin_client, monkeypatch, sid)
+
+    r = admin_client.put(f"/api/sources/{sid}/connector",
+                         json={"config": {"url": "", "base_dn": ""}})
+
+    assert r.status_code == 200, r.text
+    block = admin_client.get(f"/api/sources/{sid}").json()["connector"]
+    assert block["configured"] is False
+    assert block["has_secret"] is True
+
+    r = admin_client.put(f"/api/sources/{sid}", json={"source_type": "csv"})
+    assert r.status_code == 409, r.text
+    assert "secret" in r.json()["detail"]
+    admin_client.delete(f"/api/sources/{sid}/connector")
+    assert admin_client.put(f"/api/sources/{sid}", json={"source_type": "csv"}).status_code == 200
+
+
 def test_delete_connector_makes_retype_possible(admin_client, monkeypatch):
     """The 409's instruction must be actionable, not a dead end."""
     sid = _csv_source(admin_client)

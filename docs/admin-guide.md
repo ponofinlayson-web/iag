@@ -3,8 +3,11 @@
 > **About this document.** This guide documents the *current state* of IAG as
 > actually verified — not as designed. Every screenshot is a real capture from
 > the running application, and every claim marked **[V]** was validated live in
-> the session dated 2026-08-26. The validation evidence is summarized in
-> [Appendix A](#appendix-a--validation-evidence-2026-08-26).
+> the session dated 2026-08-26, or in the 2026-12-22 re-validation (the source
+> editing, password and connector passages and Appendix B). The validation
+> evidence is summarized in
+> [Appendix A](#appendix-a--validation-evidence-2026-08-26) and
+> [Appendix B](#appendix-b--validation-evidence-2026-12-22).
 
 ---
 
@@ -34,6 +37,7 @@
 8. [Operational runbook](#8-operational-runbook)
 9. [Troubleshooting](#9-troubleshooting)
 10. [Appendix A — Validation evidence (2026-08-26)](#appendix-a--validation-evidence-2026-08-26)
+11. [Appendix B — Validation evidence (2026-12-22)](#appendix-b--validation-evidence-2026-12-22)
 11. [Where to read more](#11-where-to-read-more)
 
 ---
@@ -154,6 +158,27 @@ configuration, manual **Sync now**, sync history, and account linking
 > linking access to identities is a separate, explicit step (bulk-link or
 > CSV import). This is by design; the "Unlinked accounts" counter surfaces
 > the work remaining. **[V]**
+
+**Editing a source.** Source metadata is editable after creation — name,
+description, type, owner, and the active flag — via `PUT /api/sources/{id}`.
+Keys absent from the request keep their stored value, so a partial update
+cannot silently wipe a field; a blank `description` or `owner_employee_id`
+clears it. Retyping a source that still holds connector config is refused
+(409) because the config is adapter-specific — clear the connector first with
+`DELETE /api/sources/{id}/connector`. **[V]**
+
+The owner is returned on both the list and detail responses, because it
+drives `source_owner` reviewer resolution: if a source has no owner **with a
+login account**, preview reports every one of its accounts as skipped
+("source has no owner with a login"), and starting it creates no reviews.
+**[V]** for the message and the skip path (read from the campaign preview code);
+the 2026-12-22 live run used a source whose owner had a login (`skipped=0`,
+Appendix B), so the no-owner case itself was not exercised live.
+
+**Upload semantics.** One account carries exactly one entitlement reference
+(REQUIREMENTS 3.3), so a snapshot that repeats an account value necessarily
+supersedes the earlier row — the last row wins. The upload response reports
+`entitlements_superseded` so that drop is visible instead of silent. **[V]**
 
 ### 4.4 Entitlements
 
@@ -281,6 +306,16 @@ persists. Both were walked live **[V]**.
 Sessions are signed stateless JWTs (httpOnly cookie); API keys present a
 Bearer principal with the same role chokes.
 
+**Password changes are enforced server-side.** When an administrator creates
+or resets a login, `must_change_password` is set. The SPA gates on it, and
+the API enforces it too: a must-change session may only call
+`/api/auth/me`, `/api/auth/logout`, and `/api/auth/change-password`.
+Every other route returns `403 {"detail": "Password change required"}`, so a
+temporary password cannot keep working through scripts or a reused session.
+The change itself has teeth: re-submitting the current password is refused
+(`400`, the flag stays set), and wrong `current_password` attempts count
+toward the same lockout as login (`423` while locked). **[V]**
+
 ## 6. Connectors and sync
 
 - **CSV upload** — natural-key entitlement upsert; simplest path to a
@@ -292,6 +327,16 @@ Bearer principal with the same role chokes.
 - **SQL** — admin-supplied query; validation runs `LIMIT 1` for real; secrets
   are stored separately from the URL (`$SECRET` placeholder).
 - **CSV-on-URL** — scheduled re-pull.
+
+**Connector lifecycle.** `PUT /api/sources/{id}/connector` merges config
+(keys absent from the request keep their stored value; blank clears) and
+validates it live before saving. `DELETE /api/sources/{id}/connector` clears
+config, secret, and schedule in one audited step (`source_connector_cleared`)
+. Blanking every config key through `PUT` also empties the config, but the
+secret stays; a source cannot change type until config **and** secret are both
+gone, so `DELETE` is the way to detach. It is not a cancel: a sync run that
+already claimed the source finishes with the config it loaded; only the next
+run is prevented. **[V]**
 
 Sync workers run inside app replicas (never a separate writer) on
 `IAG_CONNECTOR_POLL_SECONDS`; stuck runs are reclaimed after
@@ -333,7 +378,7 @@ curl -fsS -b jar.txt http://localhost:8090/api/audit/verify
 ```bash
 cd backend && uv sync
 IAG_ENV=test IAG_SECRET_KEY=test-secret-key-0123456789abcdef0123456789abcdef \
-  uv run pytest tests/ -q        # 290 tests, SQLite, no Docker needed [V]
+  uv run pytest tests/ -q        # 324 tests, SQLite, no Docker needed [V]
 ```
 
 ### 8.3 Fault-tolerance smoke
@@ -453,6 +498,51 @@ production stack untouched throughout.
 Fixes contributed during validation (cherry-pickable): env-overridable
 container names in six live scripts; `live_remediation_check` contract fix +
 binds; `smoke.test.sh`; this guide.
+
+## 10a. Appendix B — Validation evidence (2026-12-22)
+
+Environment: local dev stack (compose project `iag`) on port 8090, Windows
+host, seeded with a synthetic 30-identity / 3-source / 40-account dataset.
+
+| Check | Result |
+| --- | --- |
+| Backend suite (pytest, SQLite) | **324/324 passed** (290 prior + 34 regression tests) |
+| Stack boot | `iag-db` healthy → migrate exited → 3× app healthy → nginx 8090 |
+| Health | `{"status":"ok","service":"iag-api","version":"0.3.0"}` |
+| Audit chain | `{"valid":true,"entries":121}` after a full campaign workflow |
+| Dashboard counters | 31 identities · 40 accounts · 0 unlinked · 19 privileged |
+| Source upload (duplicate account values) | 23 accounts, 17 entitlements, `entitlements_superseded: 5` — no 500 |
+| Reviewer resolution (`source_owner`) | preview `in_scope=40, will_create=40, skipped=0` |
+| Review decisions | revoke-without-comment → 400; revoke + bulk approve → 23/40 decided |
+| Authorization matrix | API key read 200 · write 403 · keys-manage-keys 403 · revoked 401 · anonymous 401 |
+| Must-change gate | 403 on every non-auth route until the password is changed |
+| Password-change rules | same password → 400 with the flag intact; five wrong `current_password` → 423; counters reset on a successful change |
+| Connector retype with a leftover secret | blanking every key empties the config but keeps the secret → retype still 409 until `DELETE …/connector` |
+| Connector lifecycle | retype while configured → 409; `DELETE …/connector` → retype 200; cleared source reports `configured: false` |
+| UI walkthrough (real browser) | all 15 routes render with zero console errors and zero failed API calls |
+| RBAC in the UI | reviewer sees Dashboard + Reviews only; forbidden routes render a bare 403 with no nav shell |
+
+Fixes contributed during validation:
+
+- **CSV snapshot upload returned HTTP 500 on any real directory extract.**
+  New `Account` rows were queued without a flush, so a second row for the same
+  `account_value` passed the existence check and violated
+  `uq_account_per_source` at commit. A real extract repeats accounts constantly.
+- **`PUT /api/sources/{id}` was missing** — sources had Create/Read/Delete but
+  no Update, so an owner could only be chosen at creation and never corrected.
+- **A source's owner was write-only** — neither list nor detail returned it,
+  which made `source_owner` reviewer resolution hard to diagnose.
+- **`must_change_password` was a UI-only gate.** The API never enforced it, so
+  an administrator's temporary password worked indefinitely via direct calls.
+- **Retyping a connected source was a dead end.** The 409 said "clear the
+  connector config first", but nothing could: `PUT …/connector` merges and
+  always stores a non-empty JSON string (even `{}`), which the guard read as
+  "configured". `DELETE /api/sources/{id}/connector` now exists, and the guard
+  tests parsed emptiness instead of string truthiness.
+- **A forced password change could be satisfied with the same password.**
+  `change-password` never compared new against current, so the temporary
+  password could be made permanent; wrong `current_password` guesses also
+  did not count toward lockout. Both fixed.
 
 ## 11. Where to read more
 

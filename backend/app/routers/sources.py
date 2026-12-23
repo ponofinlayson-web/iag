@@ -63,11 +63,12 @@ def _stored_config(s: DataSource) -> dict:
 
 
 def _connector_block(s: DataSource, last_run_status: str | None) -> dict:
+    config = _stored_config(s)
     return {
-        "configured": bool(_stored_config(s)),
+        "configured": bool(config),
         # Non-secret config echo so the UI can prefill the connector
         # panel; the secret stays write-only (has_secret only).
-        "config": _stored_config(s),
+        "config": config,
         "interval_minutes": s.sync_interval_minutes,
         "next_sync_at": s.next_sync_at.isoformat() if s.next_sync_at else None,
         "has_secret": bool(s.connector_secret),
@@ -177,8 +178,12 @@ async def update_source(source_id: int, body: SourceUpdate, db: DbSession, user:
         if stype != s.source_type:
             # A connector config is type-specific; retyping underneath it
             # would leave the worker holding config for a different adapter.
-            if _stored_config(s):
-                raise HTTPException(409, "Clear the connector config before changing source_type")
+            # The secret is as type-specific as the config, and blanking
+            # every key through PUT empties only the config. Both must go.
+            if _stored_config(s) or s.connector_secret:
+                raise HTTPException(
+                    409, "Clear the connector config and secret before changing source_type "
+                         "(DELETE /api/sources/{id}/connector)")
             changes["source_type"] = {
                 "from": s.source_type.value if s.source_type else None, "to": stype.value}
             s.source_type = stype

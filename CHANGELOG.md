@@ -83,7 +83,9 @@ All notable changes to IAG are documented here. Format follows
   semantics, server-side password-change enforcement, and the connector
   lifecycle (merge-on-PUT, DELETE to detach), and the password-change rules
   (same password rejected, failures count toward lockout); test count
-  290 → 321; new Appendix B with validation evidence (2026-12-22).
+  290 → 324; new Appendix B with validation evidence (2026-12-22). The
+  admin-guide edits live in `docs/admin-guide.md`, the source `forge export`
+  regenerates the MDX from.
 
 ## [0.3.1] - 2026-08-29
 ### Added

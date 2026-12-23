@@ -14,30 +14,36 @@ different directions at once:
 
 | Claim | Live site | Docs (before) | Actual (verified 2026-12-22) |
 |---|---|---|---|
-| Backend tests | **288** | 290 | **303** |
-| Version | v0.3.0 | 0.3.0 | 0.3.0 (no tag since) |
+| Backend tests | **288** | 290 | **N** (323 when this plan was last updated; re-run pytest, never copy this) |
+| Version | v0.3.0 | 0.3.0 | last tag `v0.3.0`; `CHANGELOG.md` records an untagged `[0.3.1] - 2026-08-29` |
 
-The docs were updated to 303 in this pass. The site still says 288, which is
+The docs were updated to the current count in this pass (this plan was first
+written at 303 and the suite grew twice before anyone executed it — the exact
+failure mode §1 describes). The site still says 288, which is
 now two generations behind and *older than the docs it links to* — a visitor
 who clicks through sees the number go **up**, which reads as sloppiness.
 
 ## 2. Exact edits required
 
-All in `index.html` (287 lines). Verified line numbers as of commit `86dc5f0`.
+All in `index.html` (287 lines, CRLF). Line numbers verified against the
+local clone of `ponofinlayson-web/iag-site` on 2026-12-22; re-verify against
+the live `main` before editing. No commit SHA is cited here on purpose —
+re-derive it with `git -C iag-site rev-parse --short HEAD` at execution time.
 
 | Line | Current | Required | Note |
 |---|---|---|---|
-| 38 | `Self-hosted · Open-core · v0.3.0` | version per decision §5.1 | eyebrow |
-| 52 | `288 backend tests green` | `303 backend tests green` | hero badge |
+| 38 | `Self-hosted · Open-core · v0.3.0` | version per §5.1; drop "Open-core" per §5.4 (do **not** substitute "self-hosted" — the line already opens with it) | eyebrow |
+| 52 | `288 backend tests green` | `N backend tests green` (dated form per §5.2) | hero badge |
 | 54 | `MIT-ish self-host, no phoning home` | `MIT-licensed self-host, no phoning home` | see §5.3 |
 | 139 | `working views of IAG v0.3.0` | version per §5.1 | specimens caption |
-| 186 | `288` / `backend tests` | `303` | proof cell |
+| 154 | `</pagesfigcaption class="cap">` (line start) | `<figcaption class="cap">` — the *opening* tag is mangled; the closing `</figcaption>` at the end of the line is intact | FIG. 05 caption renders unstyled |
+| 186 | `288` / `backend tests` | `N` | proof cell |
 | 281 | `LEDGER NO. v0.3.0 · …` | version per §5.1 | footer |
 
 **Rule (from `AGENTS.md`, docs-forge):** numbers in public artifacts are
-captured verbatim from tool output, never typed from memory. `303` must come
+captured verbatim from tool output, never typed from memory. `N` must come
 from a fresh `uv run pytest tests/ -q` run on the commit being shipped, not
-from this document.
+from this document. Everywhere below, `N` is that number.
 
 ## 3. Screenshots
 
@@ -87,68 +93,88 @@ Worth confirming visually after capture, because these changed in this pass:
 These are judgment calls, not facts — they need a human decision.
 
 ### 5.1 Version string
-The last tag is `v0.3.0` (2026-08-24), and `main` is 8 commits past it with
-no release. This pass added `PUT /api/sources/{id}` (new endpoint) and made
-`must_change_password` blocking (behaviour change).
+The last tag is `v0.3.0` (2026-08-24; `git tag --list`, verified 2026-12-22).
+`CHANGELOG.md` already records `[0.3.1] - 2026-08-29` without a tag, so
+`0.3.1` is spoken for even though no tag exists. This pass added
+`PUT /api/sources/{id}` and `DELETE /api/sources/{id}/connector` (new
+endpoints) and made `must_change_password` blocking (behaviour change).
 
-- **Option A — `v0.3.1`:** smallest honest step; implies patch-level changes.
-  Weak, given a new endpoint ships.
-- **Option B — `v0.4.0`:** correct under SemVer for a new backward-compatible
-  endpoint. Recommended **if** a release is actually cut.
-- **Option C — drop the version from the hero and footer**, keep it only in
-  the docs: removes a whole class of future drift. Strongest option if releases
-  are irregular.
+- **Option A — `v0.3.2`:** smallest honest step after the changelog's 0.3.1;
+  implies patch-level changes. Weak, given new endpoints ship.
+- **Option B — `v0.4.0`:** correct under SemVer for new backward-compatible
+  endpoints. Recommended **if** a release is actually cut.
+- **Option C — drop the version from the hero and footer** (the test count
+  stays, in the dated form of §5.2); the version lives only in the docs.
+  Removes version drift; the count can still drift, which is why §5.2 wants
+  it dated. Strongest option if releases are irregular.
 
 **Recommendation: C, with B if a tag is being cut anyway.** The site should
 not carry a version it cannot keep current.
 
-### 5.2 The 288 → 303 jump
-A 15-test jump is a good story, not a correction to hide. Consider replacing
-the bare number with a dated one (`303 backend tests · Dec 2026`) so it is
+### 5.2 The 288 → N jump
+A jump of roughly 35 tests is a good story, not a correction to hide. Replace
+the bare number with a dated one (`N backend tests · Dec 2026`) so it is
 self-evidently a snapshot rather than a promise.
 
 ### 5.3 "MIT-ish"
-The repo is **MIT** (`LICENSE`, 2026-09). "MIT-ish" is inaccurate on a public
-site and undersells the licence. Change to `MIT-licensed`.
+The repo is **MIT** (`LICENSE`). "MIT-ish" is inaccurate on a public site and
+undersells the licence. Change to `MIT-licensed`. Date discrepancy to settle
+before printing a year anywhere: `AGENTS.md` says 2026-09, `CHANGELOG.md`
+dates 0.3.1 to 2026-08-29.
 
 ### 5.4 "Open-core"
 Open-core implies a proprietary edition. No such edition exists in this repo.
-Either drop "Open-core" or replace with "self-hosted". **Flagged, not decided**
-— this may be intentional forward-looking positioning.
+Drop "Open-core". Do **not** replace it with "self-hosted": line 38 already
+opens with "Self-hosted", which would read "Self-hosted · self-hosted · …".
+**Flagged, not decided** — this may be intentional forward-looking positioning.
 
 ## 6. Execution sequence
 
 ```
-1. Decide §5.1–§5.4                                    [human]
-2. Cut/confirm the release tag if going with 0.4.0      [human]
-3. Re-run pytest on the shipping commit; capture number [V]
-4. forge capture on iag-test:8091                       [V]
-5. forge export                                        [V]
-6. forge publish  -> docs.iam-simplified.com            [V, release act]
-7. Copy 8 screenshots -> iag-site                       [V]
-8. Edit index.html lines 38/52/54/139/186/281          [V]
-9. Local visual check of index.html                     [V]
-10. Commit + push iag-site -> Cloudflare Pages           [release act]
-11. Verify live: curl the site, confirm numbers/strings  [V]
+1. Decide §5.1–§5.4                                        [human]
+2. Cut/confirm the release tag if going with 0.4.0          [human]
+3. Re-run pytest on the shipping commit; capture N          [verify]
+4. forge capture on iag-test:8091                           [verify]
+5. forge export                                             [verify]
+6. Copy 8 screenshots -> iag-site (un-automated)            [verify]
+7. Edit index.html lines 38/52/54/139/154/186/281           [verify]
+8. Local visual check of index.html                         [verify]
+9. Commit + push iag-site -> Cloudflare Pages               [release act]
+10. forge publish -> docs.iam-simplified.com                [verify, release act]
+11. Verify live: curl the site AND the docs, same numbers    [verify]
 ```
 
-Steps 6 and 10 are **publishing**, which `AGENTS.md` classifies as a deliberate
-release act, not an experiment. Do not fold them into a batch.
+`[verify]` = the step ends with a command whose output proves it (the repo's
+`[V]` convention); `[human]` = needs the owner; `[release act]` = see below.
+
+Step 5 regenerates `docs-site/iag-admin.mdx` from `docs/admin-guide.md`
+(profile `guide_file`) and **overwrites hand edits to the MDX**. Admin-guide
+changes therefore go into `docs/admin-guide.md`; this branch's are already
+there.
+
+Steps 9 and 10 are **publishing**, which `AGENTS.md` classifies as a deliberate
+release act, not an experiment. Do not fold them into a batch. Publish the
+site **before or together with** the docs, never after: the reverse order
+puts the new count on the docs while the site still shows 288 — the §1
+click-through jump, inverted.
 
 ## 7. Verification
 
-- `curl -s https://iam-simplified.com/ | grep -c "303"` → expect 2 (badge + proof cell)
+- `curl -s https://iam-simplified.com/ | grep -c "N"` (N from step 3) → expect 2 (badge + proof cell)
 - Confirm no leftover `288`
 - Confirm screenshots changed: compare `sha256` of the 8 files before/after
-- Confirm the docs link still resolves and shows 303
+- Confirm the docs link still resolves and shows the same N
+- Confirm FIG. 05's caption renders styled (line 154 fix)
 - Confirm no console errors on the deployed page
 
 ## 8. Risks
 
 | Risk | Mitigation |
 |---|---|
-| Forgetting step 7 (screenshot copy) | It is the only un-automated step; checklist it |
-| Site number diverges from docs again | Prefer §5.1 Option C (no version/number on site) |
+| Forgetting step 6 (screenshot copy) | It is the only un-automated step; checklist it |
+| Site number diverges from docs again | Prefer §5.1 Option C (no version on site) plus the dated count (§5.2) |
+| Hand-editing `docs-site/iag-admin.mdx` | It is generated from `docs/admin-guide.md`; `forge export` overwrites it |
+| Publishing docs before the site | Order in §6; otherwise the click-through number jumps the wrong way |
 | Forge capture runs against 8090 by mistake | Profile encodes 8091; never bypass |
 | Publishing docs and site in one batch | Keep as two deliberate acts |
 | Version bump without a tag | Site would claim a release that does not exist |

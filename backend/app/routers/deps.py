@@ -46,11 +46,16 @@ def _route_path(request: Request) -> str:
     Routing matches on the stripped path; `request.url.path` is the raw one.
     Under a non-empty root_path an exact allow-list on the raw path would
     never match and would lock the user out of /api/auth/me itself.
+    Strip only when the remainder is empty or starts a new segment, so a
+    root_path of "/" (or one with a trailing slash) cannot turn
+    "/api/auth/me" into "api/auth/me" -- the same lockout by another route.
     """
     path = request.url.path
     root = request.scope.get("root_path") or ""
     if root and path.startswith(root):
-        return path[len(root):]
+        rest = path[len(root):]
+        if rest == "" or rest.startswith("/"):
+            return rest
     return path
 
 
@@ -84,8 +89,9 @@ async def _resolve_api_key(
     # endpoint that exists or will exist.
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "API keys are read-only")
-    # Choke 2: a leaked key must never be able to mint friends.
-    if request.url.path.startswith("/api/api-keys"):
+    # Choke 2: a leaked key must never be able to mint friends. Same
+    # root_path-safe comparison as the must-change allow-list.
+    if _route_path(request).startswith("/api/api-keys"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "API keys cannot manage API keys")
     parsed = keyfns.parse_key(presented)
     if parsed is None:

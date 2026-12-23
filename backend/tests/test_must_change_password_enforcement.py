@@ -116,3 +116,47 @@ def test_route_path_strips_root_path():
     assert _route_path(_req("/api/auth/me", "/iag")) == "/api/auth/me"       # proxy strips
     assert _route_path(_req("/iag/api/auth/me", "/iag")) == "/api/auth/me"   # proxy keeps
     assert _route_path(_req("/iag/api/sources", "/iag")) == "/api/sources"   # still gated
+    # Boundary cases: strip only at a real segment boundary, or "/" and
+    # trailing-slash roots would produce "api/auth/me" and lock the user out.
+    assert _route_path(_req("/api/auth/me", "/")) == "/api/auth/me"
+    assert _route_path(_req("/iag/api/auth/me", "/iag/")) == "/iag/api/auth/me"
+    assert _route_path(_req("/iagx/api/auth/me", "/iag")) == "/iagx/api/auth/me"
+
+
+def test_gate_allow_list_is_wired_through_root_path(admin_client):
+    """Proxy keeps the prefix and sets root_path: routing strips it, so the
+    allow-list must too -- or the user is 403'd on /api/auth/me itself."""
+    from fastapi.testclient import TestClient  # noqa: PLC0415
+
+    from app.main import app  # noqa: PLC0415
+
+    username, password = _admin_and_temp_user(admin_client)
+    with TestClient(app, root_path="/iag") as prefixed:
+        r = prefixed.post("/api/auth/login", json={"username": username, "password": password})
+        assert r.status_code == 200, r.text
+
+        me = prefixed.get("/iag/api/auth/me")
+
+        assert me.status_code == 200, me.text
+        assert me.json()["must_change_password"] is True
+        assert prefixed.get("/iag/api/sources").status_code == 403
+
+
+def test_change_password_counters_reset_on_success(admin_client, client):
+    """A lockout earned before a successful change must not carry over."""
+    username, password = _admin_and_temp_user(admin_client)
+    client.post("/api/auth/login", json={"username": username, "password": password})
+
+    def _wrong():
+        return client.post("/api/auth/change-password", json={
+            "current_password": "wrong-guess", "new_password": "BrandNewPass!2026"})
+
+    for _ in range(4):
+        assert _wrong().status_code == 400
+    ok = client.post("/api/auth/change-password", json={
+        "current_password": password, "new_password": "BrandNewPass!2026"})
+    assert ok.status_code == 200, ok.text
+    # Without the reset the first of these would reach the threshold and the
+    # second would already answer 423.
+    for _ in range(4):
+        assert _wrong().status_code == 400

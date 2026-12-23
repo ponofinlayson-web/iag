@@ -8,8 +8,11 @@ generated-by: docs-forge (from docs/admin-guide.md - do not edit)
 > **About this document.** This guide documents the _current state_ of IAG as
 > actually verified — not as designed. Every screenshot is a real capture from
 > the running application, and every claim marked **[V]** was validated live in
-> the session dated 2026-08-26. The validation evidence is summarized in
-> [Appendix A](#appendix-a--validation-evidence-2026-08-26).
+> the session dated 2026-08-26, or in the 2026-12-22 re-validation (the source
+> editing, password and connector passages and Appendix B). The validation
+> evidence is summarized in
+> [Appendix A](#appendix-a--validation-evidence-2026-08-26) and
+> [Appendix B](#appendix-b--validation-evidence-2026-12-22).
 
 ---
 
@@ -39,6 +42,7 @@ generated-by: docs-forge (from docs/admin-guide.md - do not edit)
 8. [Operational runbook](#8-operational-runbook)
 9. [Troubleshooting](#9-troubleshooting)
 10. [Appendix A — Validation evidence (2026-08-26)](#appendix-a--validation-evidence-2026-08-26)
+11. [Appendix B — Validation evidence (2026-12-22)](#appendix-b--validation-evidence-2026-12-22)
 11. [Where to read more](#11-where-to-read-more)
 
 ---
@@ -171,7 +175,10 @@ clears it. Retyping a source that still holds connector config is refused
 The owner is returned on both the list and detail responses, because it
 drives `source_owner` reviewer resolution: if a source has no owner **with a
 login account**, preview reports every one of its accounts as skipped
-("source has no owner with a login"), and starting it creates no reviews. **[V]**
+("source has no owner with a login"), and starting it creates no reviews.
+**[V]** for the message and the skip path (read from the campaign preview code);
+the 2026-12-22 live run used a source whose owner had a login (`skipped=0`,
+Appendix B), so the no-owner case itself was not exercised live.
 
 **Upload semantics.** One account carries exactly one entitlement reference
 (REQUIREMENTS 3.3), so a snapshot that repeats an account value necessarily
@@ -330,9 +337,11 @@ toward the same lockout as login (`423` while locked). **[V]**
 (keys absent from the request keep their stored value; blank clears) and
 validates it live before saving. `DELETE /api/sources/{id}/connector` clears
 config, secret, and schedule in one audited step (`source_connector_cleared`)
-and is the only way to detach a connector — a source must be detached before
-its type can change. It is not a cancel: a sync run that already claimed the
-source finishes with the config it loaded; only the next run is prevented. **[V]**
+. Blanking every config key through `PUT` also empties the config, but the
+secret stays; a source cannot change type until config **and** secret are both
+gone, so `DELETE` is the way to detach. It is not a cancel: a sync run that
+already claimed the source finishes with the config it loaded; only the next
+run is prevented. **[V]**
 
 Sync workers run inside app replicas (never a separate writer) on
 `IAG_CONNECTOR_POLL_SECONDS`; stuck runs are reclaimed after
@@ -374,7 +383,7 @@ curl -fsS -b jar.txt http://localhost:8090/api/audit/verify
 ```bash
 cd backend && uv sync
 IAG_ENV=test IAG_SECRET_KEY=test-secret-key-0123456789abcdef0123456789abcdef \
-  uv run pytest tests/ -q        # 321 tests, SQLite, no Docker needed [V]
+  uv run pytest tests/ -q        # 324 tests, SQLite, no Docker needed [V]
 ```
 
 ### 8.3 Fault-tolerance smoke
@@ -506,7 +515,7 @@ host, seeded with a synthetic 30-identity / 3-source / 40-account dataset.
 
 | Check | Result |
 | --- | --- |
-| Backend suite (pytest, SQLite) | **321/321 passed** (290 prior + 31 regression tests) |
+| Backend suite (pytest, SQLite) | **324/324 passed** (290 prior + 34 regression tests) |
 | Stack boot | `iag-db` healthy → migrate exited → 3× app healthy → nginx 8090 |
 | Health | `{"status":"ok","service":"iag-api","version":"0.3.0"}` |
 | Audit chain | `{"valid":true,"entries":121}` after a full campaign workflow |
@@ -516,7 +525,8 @@ host, seeded with a synthetic 30-identity / 3-source / 40-account dataset.
 | Review decisions | revoke-without-comment → 400; revoke + bulk approve → 23/40 decided |
 | Authorization matrix | API key read 200 · write 403 · keys-manage-keys 403 · revoked 401 · anonymous 401 |
 | Must-change gate | 403 on every non-auth route until the password is changed |
-| Password-change rules | same password → 400 with the flag intact; five wrong `current_password` → 423 |
+| Password-change rules | same password → 400 with the flag intact; five wrong `current_password` → 423; counters reset on a successful change |
+| Connector retype with a leftover secret | blanking every key empties the config but keeps the secret → retype still 409 until `DELETE …/connector` |
 | Connector lifecycle | retype while configured → 409; `DELETE …/connector` → retype 200; cleared source reports `configured: false` |
 | UI walkthrough (real browser) | all 15 routes render with zero console errors and zero failed API calls |
 | RBAC in the UI | reviewer sees Dashboard + Reviews only; forbidden routes render a bare 403 with no nav shell |

@@ -73,6 +73,11 @@ Design rules (paid for 2026-08-26; forge.py's docstring points here):
 - Mintlify: `docs.json` uses the navigation OBJECT form, theme `mint`;
   assets go at the SITE ROOT (`public/` is NOT served); the dev server
   caches its manifest — restart it after nav changes.
+- `docs-site/*.mdx` are GENERATED: `forge export` reads the profile's
+  `guide_file` (`docs/admin-guide.md`) and overwrites the MDX, frontmatter
+  and all. Edit the guide; hand edits to the MDX are lost on the next
+  export. (Paid for 2026-12-22: a whole branch's doc edits lived only in
+  the MDX until review caught it.)
 - Secrets live in env files referenced by the profile (`.env` key
   `IAG_BOOTSTRAP_ADMIN_PASSWORD` for the isolated stack login), never
   in the repo. `.env` is gitignored; keep it that way.

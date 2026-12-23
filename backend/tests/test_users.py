@@ -168,9 +168,14 @@ def test_login_as_created_user(client, admin_client):
 def test_cert_admin_403(client, admin_client):
     ident = _identity(admin_client)
     _make_user(admin_client, ident, role="certification_admin")
-    _login_as(client, "u1", "passw0rd1")
-    assert client.get("/api/users").status_code == 403
     ident2 = _identity(admin_client, "E-U2", "u2")
+    _login_as(client, "u1", "passw0rd1")
+    # u1 is a fresh admin-created account, so the must-change-password gate is
+    # live and would return 403 for the wrong reason. Clear it first, then the
+    # 403s below genuinely measure the ROLE gate.
+    assert client.post("/api/auth/change-password", json={
+        "current_password": "passw0rd1", "new_password": NEW_PW}).status_code == 200
+    assert client.get("/api/users").status_code == 403
     assert client.post("/api/users", json={
         "identity_id": ident2, "role": "reviewer", "password": "passw0rd1",
     }).status_code == 403

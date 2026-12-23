@@ -49,6 +49,14 @@ async def get_current_user(
     user = await db.get(User, int(payload["sub"]))
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
+    if user.must_change_password:
+        # An admin-set password is a temporary credential. The SPA gates on
+        # this flag, but a UI gate is advisory only: without this check the
+        # temporary password keeps working indefinitely for anyone who skips
+        # the UI (curl, a script, a reused session).
+        allowed = {"/api/auth/me", "/api/auth/logout", "/api/auth/change-password"}
+        if request.url.path not in allowed:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Password change required")
     return user
 
 async def _resolve_api_key(

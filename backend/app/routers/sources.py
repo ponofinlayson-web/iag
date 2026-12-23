@@ -24,6 +24,15 @@ class SourceIn(BaseModel):
     source_type: str
     description: str | None = None
     owner_employee_id: str | None = None
+class SourceUpdate(BaseModel):
+    """Partial update: keys that are ABSENT keep their stored value, so a
+    partial PUT cannot silently wipe fields. Blank clears where blank is
+    meaningful (description, owner)."""
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    source_type: str | None = None
+    description: str | None = None
+    owner_employee_id: str | None = None
+    is_active: bool | None = None
 class LinkIn(BaseModel):
     identity_id: int
 class BulkLinkIn(BaseModel):
@@ -64,6 +73,13 @@ async def list_sources(db: DbSession, user: AnyUser):
         select(SyncRun.data_source_id, SyncRun.status).order_by(SyncRun.id)
     )).all():
         last_status[sid] = status
+    # Owner resolution in one query: the owner drives source_owner reviewer
+    # resolution, so a client must be able to see who it is.
+    owner_ids = {s.owner_identity_id for s in rows if s.owner_identity_id}
+    owners: dict[int, dict] = {}
+    if owner_ids:
+        for i in (await db.execute(select(Identity).where(Identity.id.in_(owner_ids)))).scalars().all():
+            owners[i.id] = {"identity_id": i.id, "employee_id": i.employee_id, "username": i.username}
     out = []
     for s in rows:
         account_count = (
@@ -84,6 +100,8 @@ async def list_sources(db: DbSession, user: AnyUser):
             "is_active": s.is_active,
             "account_count": account_count,
             "unlinked_count": unlinked,
+            "owner_identity_id": s.owner_identity_id,
+            "owner": owners.get(s.owner_identity_id),
             "connector": _connector_block(s, last_status.get(s.id)),
         })
     return {"items": out}
@@ -112,14 +130,89 @@ async def create_source(body: SourceIn, db: DbSession, user: CertAdminUser):
                        details={"name": src.name, "type": stype.value})
     await db.commit()
     return {"id": src.id, "name": src.name}
+@router.put("/{source_id}")
+async def update_source(source_id: int, body: SourceUpdate, db: DbSession, user: CertAdminUser):
+    """Update source metadata. This is the U in the CRUD REQUIREMENTS 4
+    promises; it was missing, so a source's owner could only be chosen at
+    creation time and never corrected (which silently broke source_owner
+    reviewer resolution for every existing source)."""
+    s = await db.get(DataSource, source_id)
+    if s is None:
+        raise HTTPException(404, "Source not found")
+    changes: dict = {}
+
+    if body.name is not None and body.name != s.name:
+        dup = (await db.execute(
+            select(DataSource).where(DataSource.name == body.name, DataSource.id != source_id)
+        )).scalars().first()
+        if dup:
+            raise HTTPException(409, "Source name already exists")
+        changes["name"] = {"from": s.name, "to": body.name}
+        s.name = body.name
+
+    if body.source_type is not None:
+        try:
+            stype = SourceType(body.source_type)
+        except ValueError:
+            raise HTTPException(400, "Unsupported source_type")
+        if stype != s.source_type:
+            # A connector config is type-specific; retyping underneath it
+            # would leave the worker holding config for a different adapter.
+            if s.connector_config:
+                raise HTTPException(409, "Clear the connector config before changing source_type")
+            changes["source_type"] = {
+                "from": s.source_type.value if s.source_type else None, "to": stype.value}
+            s.source_type = stype
+
+    if body.description is not None:
+        new_desc = body.description or None
+        if new_desc != s.description:
+            changes["description"] = {"from": s.description, "to": new_desc}
+            s.description = new_desc
+
+    if body.is_active is not None and body.is_active != s.is_active:
+        changes["is_active"] = {"from": s.is_active, "to": body.is_active}
+        s.is_active = body.is_active
+
+    if body.owner_employee_id is not None:
+        if body.owner_employee_id == "":
+            if s.owner_identity_id is not None:
+                changes["owner"] = {"from": s.owner_identity_id, "to": None}
+                s.owner_identity_id = None
+        else:
+            owner = (await db.execute(
+                select(Identity).where(Identity.employee_id == body.owner_employee_id)
+            )).scalars().first()
+            if owner is None:
+                raise HTTPException(400, "Unknown owner")
+            if owner.id != s.owner_identity_id:
+                changes["owner"] = {"from": s.owner_identity_id, "to": owner.id}
+                s.owner_identity_id = owner.id
+
+    if changes:
+        await append_audit(db, actor_id=user.id, actor_username=user.identity.username or "",
+                           action="source_updated", entity_type="data_source", entity_id=source_id,
+                           details={"changes": changes})
+        await db.commit()
+    return {"id": s.id, "name": s.name, "is_active": s.is_active,
+            "owner_identity_id": s.owner_identity_id,
+            "changed": sorted(changes.keys())}
+
+
 @router.get("/{source_id}")
 async def get_source(source_id: int, db: DbSession, user: AnyUser):
     s = await db.get(DataSource, source_id)
     if s is None:
         raise HTTPException(404, "Source not found")
+    owner = None
+    if s.owner_identity_id:
+        oi = await db.get(Identity, s.owner_identity_id)
+        if oi is not None:
+            owner = {"identity_id": oi.id, "employee_id": oi.employee_id, "username": oi.username}
     return {"id": s.id, "name": s.name,
             "source_type": s.source_type.value if s.source_type else None,
             "description": s.description, "is_active": s.is_active,
+            "owner_identity_id": s.owner_identity_id, "owner": owner,
             "connector": _connector_block(s, await _latest_run_status(db, source_id))}
 @router.delete("/{source_id}")
 async def delete_source(source_id: int, db: DbSession, user: CertAdminUser):
@@ -229,6 +322,10 @@ async def upload_csv(source_id: int, file: UploadFile, db: DbSession, user: Cert
         raise HTTPException(400, f"CSV must include an {entitlement_column} column")
     now = utcnow()
     created_acc, created_ent = 0, 0
+    # One account carries ONE entitlement reference (REQUIREMENTS 3.3), so a
+    # snapshot that repeats an account value necessarily supersedes the earlier
+    # row. Count those instead of silently dropping them.
+    superseded = 0
     for row in reader:
         account_value = (row.get(account_column) or "").strip()
         if not account_value:
@@ -275,16 +372,25 @@ async def upload_csv(source_id: int, file: UploadFile, db: DbSession, user: Cert
                 privilege_level=privilege,
                 last_seen_at=now,
             ))
+            # Flush, or a later row for the SAME account value still SELECTs
+            # nothing and queues a second INSERT that violates
+            # uq_account_per_source at commit. (The entitlement branch above
+            # already flushes for the same reason.)
+            await db.flush()
             created_acc += 1
         else:
+            if ent is not None and acc.entitlement_id != ent.id:
+                superseded += 1
             acc.entitlement_id = ent.id if ent else acc.entitlement_id
             acc.privilege_level = privilege or acc.privilege_level
             acc.last_seen_at = now
     await append_audit(db, actor_id=user.id, actor_username=user.identity.username or "",
                        action="source_upload", entity_type="data_source", entity_id=source_id,
-                       details={"accounts_created": created_acc, "entitlements_created": created_ent})
+                       details={"accounts_created": created_acc, "entitlements_created": created_ent,
+                                "entitlements_superseded": superseded})
     await db.commit()
-    return {"accounts_created": created_acc, "entitlements_created": created_ent}
+    return {"accounts_created": created_acc, "entitlements_created": created_ent,
+            "entitlements_superseded": superseded}
 
 
 @router.put("/{source_id}/connector")

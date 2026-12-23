@@ -6,8 +6,42 @@ All notable changes to IAG are documented here. Format follows
 
 ## [Unreleased]
 
-## [0.3.1] - 2026-08-29
+### Fixed
 
+- **CSV snapshot upload returned HTTP 500 on any realistic directory extract.**
+  New `Account` rows were queued without a flush, so a second CSV row for the
+  same `account_value` still passed the existence check and the queued INSERT
+  violated `uq_account_per_source` at commit. Every existing test used one
+  entitlement per account, so the suite never exercised it.
+- **`must_change_password` was enforced only by the SPA.** The API never
+  checked it, so an administrator-set temporary password kept working
+  indefinitely for any caller that skipped the UI (curl, scripts, a reused
+  session). A must-change session may now reach only `/api/auth/me`,
+  `/api/auth/logout`, and `/api/auth/change-password`; everything else is 403.
+
+### Added
+
+- **`PUT /api/sources/{id}`** — the U in the CRUD that `REQUIREMENTS.md` §4
+  promises. Sources previously had Create/Read/Delete only, so an owner could
+  be chosen at creation and never corrected (which silently broke
+  `source_owner` reviewer resolution for every existing source). Absent keys
+  keep their stored value; blank `description` / `owner_employee_id` clears.
+- **Source owner is now readable.** `GET /api/sources` and
+  `GET /api/sources/{id}` return `owner_identity_id` and a resolved `owner`
+  block (`identity_id`, `employee_id`, `username`), because the owner drives
+  reviewer resolution.
+- **`entitlements_superseded` on CSV upload.** One account carries one
+  entitlement reference (REQUIREMENTS 3.3), so a snapshot that repeats an
+  account value supersedes the earlier row. That drop is now reported in the
+  response and in the `source_upload` audit entry instead of being silent.
+
+### Docs
+
+- Admin guide: document source editing, owner visibility, upload supersede
+  semantics, and server-side password-change enforcement; test count 290 →
+  303; new Appendix B with validation evidence (2026-12-22).
+
+## [0.3.1] - 2026-08-29
 ### Added
 
 - MIT license - the project is now open source under MIT, copyright

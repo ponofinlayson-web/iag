@@ -366,21 +366,28 @@ carries it — user ruled: leave it, no rewrite.
 
 ### NEXT (in order), fresh chat each:
 
-NOTHING BLOCKING. The v0.3.0 release is sealed: features 1-7 built,
-T1-T6 release tasks all closed, tag symmetric local+remote. What
-remains is optional polish / backlog, user's call on priority:
+STATUS 2026-12-22: P1 and P2 below were ALREADY DONE when re-tested
+(see session 36). They are kept for history but are NOT open work.
+P3 was closed in 2026-08 (connector PUT merge semantics). The list is
+empty of real work; what follows is genuinely new.
 
-P1 (T5 finding 1, cosmetic): hide the page shell on 403 — reviewer
-direct-navigating /risk sees shell + "Insufficient role" notice +
-"No snapshots" empty state. Backend correct; nav correct. Same
-pattern as the /users 403 page. Small frontend fix.
-P2 (T5 finding 2, candidate feature): must_change_password has no
-self-service UI — POST /api/auth/change-password exists, nothing
-surfaces it, login does not force redirect. t5_browser keeps using
-the admin-reset password. Design + build a change-password flow.
-P3 (backlog, old): connector config panel remounts empty + PUT
-replace-semantics (session-22 polish item 1 — echo stored config,
-consider merge-not-replace).
+Q1 (decision, blocks marketing refresh): version string. Site says v0.3.0,
+   main is 8 commits past the tag. See docs/marketing-site-refresh-plan.md
+   §5.1 — recommendation is to drop the version from the site, or cut v0.4.0.
+Q2 (decision): "Open-core" on the marketing site implies a proprietary
+   edition that does not exist in this repo. Keep or drop?
+Q3 (publishing, needs explicit go-ahead): forge capture -> export ->
+   publish for docs.iam-simplified.com, then the iag-site refresh per
+   docs/marketing-site-refresh-plan.md. Both are release acts.
+Q4 (polish, cosmetic): nav items "SoD Rules" and "API Keys" wrap to two
+   lines at 1440px, making the top bar uneven. Layout.tsx.
+Q5 (product gap, NOT a bug — needs a decision): one Account carries exactly
+   one Entitlement reference (REQUIREMENTS 3.3), so a CSV snapshot can only
+   express one entitlement per account. Upload now reports
+   entitlements_superseded instead of silently dropping, but the model still
+   cannot represent "this account has 5 entitlements". Fixing it properly
+   means a junction table + migration + a re-litigated REQUIREMENTS 3.3.
+   Do NOT do this casually.
 
 DECISION STILL RATIFIED (2026-08-24): v0.3.0 tag STAYS on 779fe8e.
 Do NOT delete/retag. Remote tag untouched. Post-tag commits untagged.
@@ -568,6 +575,48 @@ pass, any remaining deferred-list entries, UI polish, release
 packaging (v0.1 tag + notes) - user's call on priority.
 
 ## Session log (newest first)
+
+### 2026-12-22 (session 36): Hardening pass on a live stack - 3 real bugs found
+- Brought the 8090 dev stack up from a clean volume (`gen_env.py` ->
+  `docker compose up -d --build`) and drove every feature against a
+  synthetic 30-identity / 3-source / 40-account seed.
+- **BUG 1 (data loss): CSV snapshot upload 500'd on any real extract.**
+  New Account rows were queued without a flush, so a second row for the same
+  account_value passed the SELECT, and the queued INSERT violated
+  uq_account_per_source at commit. All 290 tests used one entitlement per
+  account, so the suite never exercised it. Fixed (flush) + the response now
+  reports `entitlements_superseded` instead of silently dropping rows.
+- **BUG 2 (contract gap): `PUT /api/sources/{id}` did not exist.** Sources had
+  C/R/D only against REQUIREMENTS 4's "CRUD", so an owner could be set at
+  creation and never corrected - which silently broke source_owner reviewer
+  resolution for every existing source. Added (merge semantics, audited).
+- **BUG 3 (security): `must_change_password` was UI-only.** deps.get_current_user
+  never checked it, so an admin-set temporary password worked indefinitely via
+  curl/scripts. Now enforced: only /auth/me, /auth/logout, /auth/change-password.
+- Also: source owner is now readable on list+detail (it was write-only), which
+  is what made the reviewer-resolution skip hard to diagnose.
+- Tests 290 -> **303 passing** (13 new across 3 files). One existing test
+  (test_cert_admin_403) relied on the missing enforcement via a fixture
+  aliasing quirk; rewritten to measure the role gate specifically.
+- **Handoff NEXT list was stale:** P1 (403 shell) and P2 (forced password
+  change) were already implemented; P3 was closed in 2026-08. Replaced with
+  the real open items.
+- UI verified in a real browser (Playwright/Chromium): all 15 routes render
+  with zero console errors and zero failed API calls; reviewer sees a bare
+  403 with no nav shell; forced-password screen has no nav either.
+- Authz matrix verified: API key read 200 / write 403 / keys-manage-keys 403 /
+  revoked 401 / anonymous 401.
+- Docs updated (docs-site + mirrored to iag-docs): sources editing, owner
+  visibility, upload semantics, server-side password enforcement, 290->303,
+  new Appendix B with this session's captured evidence.
+- CHANGELOG [Unreleased] filled in.
+- `docs/marketing-site-refresh-plan.md` added - PLAN ONLY, not executed.
+  iam-simplified.com still says 288 tests / v0.3.0 / "MIT-ish"; source is
+  `ponofinlayson-web/iag-site` (cloned read-only to G:\iag-site to ground the
+  plan). Needs decisions before execution (version string, "open-core").
+- NOT done: forge capture/export/publish (publishing = release act, needs an
+  explicit go-ahead). gh CLI is not installed, so no PR was opened.
+
 ### 2026-12-15 (session 35): Local-first development posture engraved
 - User: work locally without prod restrictions — never experiment in
   prod, never afraid to experiment and develop new features. Engraved in

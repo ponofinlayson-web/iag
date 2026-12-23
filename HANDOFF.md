@@ -391,14 +391,18 @@ Q5 (product gap, NOT a bug — needs a decision): one Account carries exactly
    means a junction table + migration + a re-litigated REQUIREMENTS 3.3.
    Do NOT do this casually.
 Q6 (push, needs explicit go-ahead): branch
-   `hardening/upload-crash-source-update-auth-gate` holds 6 local commits
-   (code: 01bca34, aa0e7e1, 9bdc6f4, 91bad78; docs/handoff after it - see
-   `git log main..HEAD`), 324 tests green, adversarially
+   `hardening/upload-crash-source-update-auth-gate` holds 9 local commits
+   (code: 01bca34, aa0e7e1, 9bdc6f4, 91bad78, 0f060e9 - LDAP DN-first search,
+   2026-12-23; docs/handoff after them - see `git log main..HEAD`), 337
+   tests green, adversarially
    reviewed by the OpenHands agent (3 passes + 2 verification passes, no
    open blockers; replies in G:\projects\scratch\iag-review\replies).
    NOT pushed - gh CLI is not installed on this host. Branch + PR per
    AGENTS.md. The iag-docs clone has an uncommitted iag-admin.mdx mirror;
    do not commit/publish it without the go-ahead in Q3.
+   The user is comparing 8090 (old build) against 8091 (this branch, cloned
+   DB) before approving - see session 38. After approval: rebuild 8090 from
+   the branch too.
 Q7 (engineering follow-ups the review deferred - "deferrable for push, not
    for release): (a) IntegrityError -> rollback + 409 helper for the
    SELECT-then-write races (create/update source name, concurrent uploads
@@ -596,6 +600,48 @@ pass, any remaining deferred-list entries, UI polish, release
 packaging (v0.1 tag + notes) - user's call on priority.
 
 ## Session log (newest first)
+
+### 2026-12-23 (session 38): comparison stack on 8091, glauth LDAP test bed, LDAP connector made DN-first
+- **Second stack for old-vs-new** (user request): `compose.test.yaml` overlay,
+  project `iag-test`, port 8091, built from this branch; DB cloned from the
+  dev DB with pg_dump --clean (identical row counts 31|40|33|3|5). 8090 is
+  the untouched OLD build. The user approves the push (Q6) after comparing.
+  Teardown: `docker compose -f compose.yaml -f compose.test.yaml down -v`.
+- **LDAP test bed** (user request): standalone glauth `iag-ldap-corp` (host
+  port 1389; attached to both docker networks; files in G:\iag-test\glauth:
+  config generator from the live DB, README, ldap.cmd/ldap.py CLI, probes).
+  23 Corp AD accounts + 5 new (newhire1, newhire2, contractor1, intern1,
+  vendor1) + svc-iag-sync. [V] glauth's config backend only answers searches
+  based at the root, ou=users or ou=groups - deeper bases return nothing, so
+  ldp.exe's tree pane looks empty below the per-group OUs (use Browse >
+  Search from the root). [V] glauth tolerates ldap3's post-bind schema
+  discovery (60/60), so the connector's `Server(url)` default is fine.
+- **Found live, fixed by the feature below:** the user's first sync showed
+  "done" with 23 accounts - the connector had been saved without filter and
+  account_attr, the AD default `(objectClass=person)` matched nothing (0
+  fetched) and the only clue was missing_from_snapshot=23 (count only, no
+  damage). The "(optional)" labels with AD placeholders misled them.
+- **LDAP connector: DN-first search** (user request; ratified defaults:
+  object class `person`, uid ahead of UPN/mail). `scope` (subtree|one|base),
+  `object_class` (person default, `*`, comma list -> OR, injection-checked),
+  custom `filter` demoted to an advanced override, entries without an
+  account attribute and the bind account skipped and counted
+  (`entries_skipped`), stats gain `accounts_fetched`, validate() probes with
+  the configured filter and scope (LIMIT 1). UI: scope select, object-class
+  datalist, run-history counts. Commit 0f060e9; 13 new tests; [V] 337
+  passed; [V] live on 8091: 28 accounts via wildcard or posixAccount, the 5
+  new accounts present. Docs: guide section 6 + MDX mirror (the iag-docs
+  copy stays uncommitted - Q3).
+- Host tooling for the user: ldp.exe (RSAT Optional Feature, not installed
+  on this host), Apache Directory Studio. glauth `LimitFailedBinds` is on.
+- Untracked `research/sailpoint/` appeared in the working tree mid-session
+  (written 13:44 by someone else) - not agent work, left alone [X].
+- Tool gotchas: repo files are CRLF, so the edit tool's multi-line match
+  never hits - use G:\iag-test\patch.ps1 with payload files. A text-mode
+  Python append silently rewrote two test files as LF (autocrlf=true hid it
+  in `git diff`; restored) - append_crlf.py is byte-based now. `git` is not
+  on the cmd PATH (C:\Program Files\Git\cmd\git.exe). pytest and a docker
+  build in parallel starved pytest past the 600 s tool timeout - sequential.
 
 ### 2026-12-22 (session 37): OpenHands review loop - 2 more real bugs; docs saved from a generated-file trap
 - Handed session 36's work to the OpenHands agent for adversarial review

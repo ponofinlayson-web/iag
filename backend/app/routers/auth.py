@@ -44,7 +44,9 @@ async def login(body: LoginRequest, response: Response, db: DbSession):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
     if user.locked_until and user.locked_until > utcnow():
         raise HTTPException(status.HTTP_423_LOCKED, "Account locked")
-    if not user.is_active:
+    if not user.is_active or not (user.identity and user.identity.is_active):
+        # Same message either way - no oracle on whether the login or the
+        # person behind it was deactivated.
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Account disabled")
     user.failed_attempts = 0
     user.locked_until = None

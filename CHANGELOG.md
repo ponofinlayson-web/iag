@@ -49,9 +49,48 @@ All notable changes to IAG are documented here. Format follows
 - **The owner audit mixed identifiers.** `changes.owner_employee_id` recorded
   the identity PK on `from` and the employee id on `to`. Both sides are
   employee ids now.
+- **Deactivating a person did not deactivate their login.** `Identity.is_active`
+  was a list filter and a risk signal only: login checked `users.is_active`
+  alone, so a deactivated person could still sign in and keep a live session.
+  Deactivating a person now deactivates their login(s) in the same
+  transaction (one `user_status_changed` audit row each,
+  `via: identity_deactivated`); login and the session check refuse an
+  inactive identity whichever path deactivated them (Identities tab, SCIM,
+  API); self-deactivation is 400. Reactivating the person does not restore
+  the login.
+- **A deactivated person vanished from the Identities tab.**
+  `GET /api/identities` filtered active-only with no way to ask otherwise, so
+  the only screen that could reactivate someone could not show them. New
+  `include_inactive` query parameter (default unchanged: active only).
+- **Identity create/edit: duplicates, blanks, and deletes.** A duplicate
+  username or e-mail surfaced as an IntegrityError 500 and a blanked field
+  stored `""` in a UNIQUE column; both are now 409 / NULL.
+  `DELETE /api/identities/{id}` had no referential guard for a person with a
+  login or linked accounts (cascade or 500 depending on the database) and now
+  answers 409.
+- **A login could be created for an inactive person** (`POST /api/users` with
+  `identity_id`); now 409.
 
 ### Added
 
+- **Local identity management** (REQUIREMENTS 4, "Identities: create, edit,
+  delete"): the Identities tab has `Add identity`, `Edit` (manager by
+  typeahead, pre-selected on edit), `Deactivate` / `Reactivate`, and `Delete`
+  behind a confirmation that offers *Deactivate instead* on 409. Created
+  people carry the provenance flag `source = manual`; sync- and CSV-born
+  people are listed alongside them (Source column). `system_admin` and
+  `certification_admin` may write; others read. The buttons mirror the
+  API's self-guards.
+- **`POST /api/users` creates person and login in one transaction.** The body
+  carries exactly one of `identity_id` (existing person) or `identity` (a new
+  manual identity); a duplicate employee ID, username or e-mail rolls the
+  whole request back (409, nothing written). The Users tab's `Add user`
+  gains a *New person* mode for someone who is in no feed yet (employee ID
+  and login name required); the existing-identity picker marks people who
+  already have a login.
+- **`include_inactive=true` on `GET /api/identities`** - see Fixed; typeaheads
+  keep the active-only default.
+- `Typeahead` accepts an optional `initial` item for edit forms.
 - **`PUT /api/sources/{id}`** — the U in the CRUD that `REQUIREMENTS.md` §4
   promises. Sources previously had Create/Read/Delete only, so an owner could
   be chosen at creation and never corrected (which silently broke
@@ -111,6 +150,9 @@ All notable changes to IAG are documented here. Format follows
   class, skipped entries, new run-stats fields; the connector form is
   relabelled accordingly (scope select, object-class suggestions, advanced
   filter last).
+- Admin guide §4.2 and §4.10 (2026-12-23): local identity management (add /
+  edit / deactivate / delete, Source: manual, what deactivation does to
+  logins) and the Users tab's *New person* mode; test count 337 → 347.
 
 ## [0.3.1] - 2026-08-29
 ### Added

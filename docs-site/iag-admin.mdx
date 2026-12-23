@@ -143,8 +143,26 @@ privileged · 8 active campaigns · 31 pending reviews** **[V]**.
 ### 4.2 Identities
 
 The people directory: employee IDs, usernames, e-mail, department, manager,
-active flag. Create/update via modals; CSV import upserts; CSV export
-streams. A manager-cycle guard rejects circular reporting lines.
+active flag. CSV import upserts by employee ID; CSV export streams. A
+manager-cycle guard rejects circular reporting lines. `system_admin` and
+`certification_admin` can write here; every other role reads.
+
+- **Add identity** creates a person locally. Employee ID is required;
+  username is the login name; username and e-mail must be unique. Local
+  people carry the provenance flag **Source: manual**; people from a sync
+  or a CSV import are listed alongside them (Source column).
+- **Edit** changes any field. The manager is picked by typeahead (people
+  cannot be their own manager); a typed-but-unpicked name blocks saving
+  instead of silently clearing the stored manager.
+- **Deactivate, don't delete.** Deactivating keeps the record and the audit
+  trail, disables the person's login (if any) in the same step, and ends
+  their live session on the next request. Inactive people stay listed
+  (Status column) so they can be reactivated; reactivating does *not*
+  re-enable the login - do that in Users. You cannot deactivate or delete
+  your own identity.
+- **Delete is for mistakes only.** A person with a login or linked accounts
+  answers 409, and the dialog offers *Deactivate instead*. A person with
+  neither is removed and audited (`identity_deleted`).
 
 ![Identities](/screenshots/03-identities.png)
 
@@ -256,10 +274,20 @@ keys).
 
 ### 4.10 Users
 
-In-app user administration (system_admin): create users against identities,
-assign roles, activate/deactivate, trigger password resets. Login lockout
-after `IAG_MAX_LOGIN_ATTEMPTS` failed attempts for
+In-app user administration (system_admin): create users, assign roles,
+activate/deactivate, trigger password resets. Login lockout after
+`IAG_MAX_LOGIN_ATTEMPTS` failed attempts for
 `IAG_LOCKOUT_DURATION_MINUTES`.
+
+`Add user` has two modes. **Existing identity** picks a person from a sync,
+a CSV import or the Identities tab; the picker marks people who already
+have a login. **New person** creates someone who is in no feed yet:
+employee ID and username (login name) are required, and the identity
+(Source: manual) plus the login are created server-side in one
+transaction - a duplicate employee ID, username or e-mail answers 409 and
+writes nothing. A login is never created for an inactive person. The
+initial password is generated, shown once, and must be changed at first
+login.
 
 ![Users](/screenshots/11-users.png)
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select
 from app.core.audit_service import append_audit
 from app.core.security import hash_password
@@ -17,14 +17,25 @@ from app.models.audit import AuditEntry
 from app.models.identity import Identity, utcnow
 from app.models.user import Role, User
 from app.routers.deps import AdminUser, DbSession
+from app.routers.identities import IdentityIn, _insert_identity
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
 
 class UserCreate(BaseModel):
-    identity_id: int
+    # Exactly one of the two. `identity` is the admin's path for a person
+    # who is in no feed yet: a manual identity and its login are created
+    # in ONE transaction (POST /api/identities semantics, source="manual").
+    identity_id: int | None = None
+    identity: IdentityIn | None = None
     role: Role
     password: str = Field(min_length=8, max_length=200)
+
+    @model_validator(mode="after")
+    def _exactly_one_identity(self) -> "UserCreate":
+        if (self.identity_id is None) == (self.identity is None):
+            raise ValueError("provide exactly one of identity_id or identity")
+        return self
 
 
 class RoleChange(BaseModel):
@@ -105,9 +116,23 @@ async def get_user(user_id: int, db: DbSession, user: AdminUser):
 
 @router.post("")
 async def create_user(body: UserCreate, db: DbSession, user: AdminUser):
-    ident = await db.get(Identity, body.identity_id)
-    if ident is None:
-        raise HTTPException(404, "Identity not found")
+    if body.identity is not None:
+        # The login name is the identity's username (auth looks users up
+        # by it), so a new person without one could never sign in.
+        if not (body.identity.username or "").strip():
+            raise HTTPException(400, "identity.username is required - it is the login name")
+        if not body.identity.is_active:
+            raise HTTPException(400, "A new person must be active - deactivate afterwards if needed")
+        ident = await _insert_identity(db, body.identity, user)
+        body.identity_id = ident.id
+    else:
+        ident = await db.get(Identity, body.identity_id)
+        if ident is None:
+            raise HTTPException(404, "Identity not found")
+        if not ident.is_active:
+            # Provisioning access for a deactivated person is the one thing
+            # deactivation exists to prevent.
+            raise HTTPException(409, "Identity is inactive - reactivate it before creating a login")
     taken = await db.scalar(
         select(func.count()).select_from(User).where(User.identity_id == body.identity_id)
     )

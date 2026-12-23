@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { Role, UserRow } from "../api/client";
+import type { IdentityInput, Role, UserCreateInput, UserRow } from "../api/client";
 import { useAuth } from "../auth";
 import { Badge, Card, Empty, errMsg, Modal, Typeahead, type TypeaheadItem } from "../components/ui";
 import { DataTable, type Column } from "../components/DataTable";
@@ -45,6 +45,16 @@ function fullName(u: UserRow): string {
   return [u.first_name, u.last_name].filter(Boolean).join(" ") || "—";
 }
 
+const EMPTY_PERSON: IdentityInput = {
+  employee_id: "",
+  username: "",
+  email: "",
+  first_name: "",
+  last_name: "",
+  department: "",
+  job_title: "",
+};
+
 export default function Users() {
   const { me } = useAuth();
   const [rows, setRows] = useState<UserRow[] | null>(null);
@@ -56,6 +66,9 @@ export default function Users() {
   const [newRole, setNewRole] = useState<Role>("reviewer");
   const [newPassword, setNewPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  // "New person" mode: the identity (source: manual) is created together with the login
+  const [personMode, setPersonMode] = useState<"existing" | "new">("existing");
+  const [person, setPerson] = useState<IdentityInput>(EMPTY_PERSON);
 
   // reveal-once modal (create + reset share it)
   const [reveal, setReveal] = useState<{ username: string; password: string } | null>(null);
@@ -83,23 +96,43 @@ export default function Users() {
         r.items.map((i) => ({
           id: i.id,
           label: i.username ?? i.employee_id,
-          sub: [i.first_name, i.last_name].filter(Boolean).join(" ") || i.employee_id,
+          sub:
+            ([i.first_name, i.last_name].filter(Boolean).join(" ") || i.employee_id) +
+            (rows?.some((u) => u.identity_id === i.id) ? "  ·  already has a login" : ""),
         })),
       );
   }
 
+  function personOk(): boolean {
+    if (personMode === "existing") return !!identity;
+    return !!(person.employee_id.trim() && (person.username ?? "").trim());
+  }
+
   function createUser() {
-    if (!identity) return;
+    if (!personOk()) return;
     setError("");
     setBusy(true);
+    const payload: UserCreateInput = { role: newRole, password: newPassword };
+    if (personMode === "new") {
+      // The person and the login are created server-side in ONE transaction.
+      payload.identity = {
+        ...person,
+        employee_id: person.employee_id.trim(),
+        username: (person.username ?? "").trim(),
+      };
+    } else if (identity) {
+      payload.identity_id = identity.id;
+    }
     api.users
-      .create({ identity_id: identity.id, role: newRole, password: newPassword })
+      .create(payload)
       .then((u) => {
         setReveal({ username: u.username ?? "", password: newPassword });
         setCopied(false);
         setAdding(false);
         setIdentity(null);
         setNewPassword("");
+        setPersonMode("existing");
+        setPerson(EMPTY_PERSON);
         load();
       })
       .catch((e) => setError(errMsg(e)))
@@ -244,13 +277,17 @@ export default function Users() {
         <p className="muted">
           Login accounts are backed by identities. Users are never deleted — deactivate instead, so
           the audit trail keeps its referential integrity. Passwords are set by an admin and must be
-          changed on first login.
+          changed on first login. For someone who is not in any feed yet, choose{" "}
+          <strong>New person</strong> - the identity and the login are created together.
         </p>
         <div className="actions" style={{ marginBottom: 12 }}>
           <button
             onClick={() => {
               setAdding(true);
               setNewPassword(generatePassword());
+              setIdentity(null);
+              setPersonMode("existing");
+              setPerson(EMPTY_PERSON);
             }}
           >
             Add user
@@ -273,13 +310,80 @@ export default function Users() {
         <Modal title="Add user" onClose={() => setAdding(false)}>
           <div className="form-grid">
             <label style={{ gridColumn: "1 / -1" }}>
-              Identity (searches username / employee_id)
-              <Typeahead
-                lookup={lookupIdentities}
-                onSelect={setIdentity}
-                placeholder="Type a username or employee id…"
-              />
+              Person
+              <select
+                value={personMode}
+                onChange={(e) => {
+                  setPersonMode(e.target.value as "existing" | "new");
+                  setIdentity(null);
+                }}
+              >
+                <option value="existing">Existing identity (from a sync or the Identities tab)</option>
+                <option value="new">New person - creates a local identity (source: manual)</option>
+              </select>
             </label>
+            {personMode === "existing" && (
+              <label style={{ gridColumn: "1 / -1" }}>
+                Identity (searches username / employee_id)
+                <Typeahead
+                  lookup={lookupIdentities}
+                  onSelect={setIdentity}
+                  placeholder="Type a username or employee id…"
+                />
+              </label>
+            )}
+            {personMode === "new" && (
+              <>
+                <label>
+                  Employee ID *
+                  <input
+                    value={person.employee_id}
+                    onChange={(e) => setPerson({ ...person, employee_id: e.target.value })}
+                    placeholder="E-0123"
+                    autoFocus
+                  />
+                </label>
+                <label>
+                  Username / login name *
+                  <input
+                    value={person.username ?? ""}
+                    onChange={(e) => setPerson({ ...person, username: e.target.value })}
+                    placeholder="jdoe"
+                    autoComplete="off"
+                  />
+                </label>
+                <label>
+                  First name
+                  <input
+                    value={person.first_name ?? ""}
+                    onChange={(e) => setPerson({ ...person, first_name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Last name
+                  <input
+                    value={person.last_name ?? ""}
+                    onChange={(e) => setPerson({ ...person, last_name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  E-mail
+                  <input
+                    type="email"
+                    value={person.email ?? ""}
+                    onChange={(e) => setPerson({ ...person, email: e.target.value })}
+                    autoComplete="off"
+                  />
+                </label>
+                <label>
+                  Department
+                  <input
+                    value={person.department ?? ""}
+                    onChange={(e) => setPerson({ ...person, department: e.target.value })}
+                  />
+                </label>
+              </>
+            )}
             <label>
               Role
               <select value={newRole} onChange={(e) => setNewRole(e.target.value as Role)}>
@@ -305,9 +409,15 @@ export default function Users() {
               </span>
             </label>
           </div>
+          {personMode === "new" && (
+            <p className="muted">
+              The person is saved as a local identity (Source: manual) together with the login, in one
+              step. Manager and job title can be set afterwards from the Identities tab.
+            </p>
+          )}
           <p className="muted">The user must change this password at first login.</p>
           <div className="actions">
-            <button disabled={!identity || newPassword.length < 8 || busy} onClick={createUser}>
+            <button disabled={!personOk() || newPassword.length < 8 || busy} onClick={createUser}>
               {busy ? "Creating…" : "Create user"}
             </button>
             <button className="secondary" onClick={() => setAdding(false)}>

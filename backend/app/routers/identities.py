@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from app.core.audit_service import append_audit
 from app.models.identity import Identity
-from app.models.user import Role
+from app.models.source import Account
+from app.models.user import Role, User
 from app.routers.deps import AnyUser, CertAdminUser, DbSession
 router = APIRouter(prefix="/api/identities", tags=["identities"])
 IDENTITY_FIELDS = (
@@ -60,6 +61,68 @@ async def _check_cycle(db: DbSession, identity_id: int, new_manager_id: int | No
         seen.add(current)
         row = (await db.execute(select(Identity.manager_id).where(Identity.id == current))).scalar_one_or_none()
         current = row
+
+
+def _clean(value: str | None) -> str | None:
+    """Blank means "not set" for optional identity fields - the same rule
+    the CSV import applies, so a hand-typed "" never reaches a UNIQUE column."""
+    return (value or "").strip() or None
+
+
+async def _reject_taken(db: DbSession, *, username: str | None, email: str | None,
+                        exclude_id: int | None = None) -> None:
+    """username and email are UNIQUE columns: answer 409 instead of
+    letting a hand-entered duplicate surface as an IntegrityError 500."""
+    for column, value, label in ((Identity.username, username, "username"),
+                                 (Identity.email, email, "email")):
+        if not value:
+            continue
+        q = select(Identity).where(column == value)
+        if exclude_id is not None:
+            q = q.where(Identity.id != exclude_id)
+        if (await db.execute(q)).scalars().first() is not None:
+            raise HTTPException(409, f"{label} {value!r} is already in use")
+
+
+async def _insert_identity(db: DbSession, body: "IdentityIn", actor) -> Identity:
+    """Create a manual identity (source="manual") + its audit row. The
+    caller commits - so `POST /api/users` can create person and login in
+    one transaction. Shared by POST /api/identities and POST /api/users."""
+    employee_id = body.employee_id.strip()
+    if not employee_id:
+        raise HTTPException(400, "employee_id is required")
+    dup = (
+        await db.execute(select(Identity).where(Identity.employee_id == employee_id))
+    ).scalars().first()
+    if dup:
+        raise HTTPException(409, f"employee_id {employee_id} already exists")
+    username, email = _clean(body.username), _clean(body.email)
+    await _reject_taken(db, username=username, email=email)
+    manager_id = await _resolve_manager(db, _clean(body.manager_employee_id))
+    ident = Identity(
+        employee_id=employee_id,
+        username=username,
+        email=email,
+        first_name=_clean(body.first_name),
+        last_name=_clean(body.last_name),
+        department=_clean(body.department),
+        job_title=_clean(body.job_title),
+        manager_id=manager_id,
+        is_active=body.is_active,
+        source="manual",
+    )
+    db.add(ident)
+    await db.flush()
+    await append_audit(
+        db,
+        actor_id=actor.id,
+        actor_username=actor.identity.username or "",
+        action="identity_created",
+        entity_type="identity",
+        entity_id=ident.id,
+        details={"employee_id": ident.employee_id},
+    )
+    return ident
 @router.get("")
 async def list_identities(
     db: DbSession,
@@ -68,8 +131,13 @@ async def list_identities(
     department: str = "",
     page: int = 1,
     page_size: int = 50,
+    include_inactive: bool = False,
 ):
-    filters = [Identity.is_active == True]  # noqa: E712
+    # Default (and every pre-existing caller: typeaheads, tests) = active
+    # people only. The Identities screen passes include_inactive=true so a
+    # deactivated person stays visible - and reactivatable - instead of
+    # vanishing from the only screen that could bring them back.
+    filters = [] if include_inactive else [Identity.is_active == True]  # noqa: E712
     if q:
         like = f"%{q.lower()}%"
         filters.append(
@@ -124,35 +192,7 @@ async def get_identity(identity_id: int, db: DbSession, user: AnyUser):
     return IdentityOut.model_validate(ident).model_dump()
 @router.post("")
 async def create_identity(body: IdentityIn, db: DbSession, user: CertAdminUser):
-    dup = (
-        await db.execute(select(Identity).where(Identity.employee_id == body.employee_id))
-    ).scalars().first()
-    if dup:
-        raise HTTPException(409, f"employee_id {body.employee_id} already exists")
-    manager_id = await _resolve_manager(db, body.manager_employee_id)
-    ident = Identity(
-        employee_id=body.employee_id,
-        username=body.username,
-        email=body.email,
-        first_name=body.first_name,
-        last_name=body.last_name,
-        department=body.department,
-        job_title=body.job_title,
-        manager_id=manager_id,
-        is_active=body.is_active,
-        source="manual",
-    )
-    db.add(ident)
-    await db.flush()
-    await append_audit(
-        db,
-        actor_id=user.id,
-        actor_username=user.identity.username or "",
-        action="identity_created",
-        entity_type="identity",
-        entity_id=ident.id,
-        details={"employee_id": ident.employee_id},
-    )
+    ident = await _insert_identity(db, body, user)
     await db.commit()
     return IdentityOut.model_validate(ident).model_dump()
 @router.put("/{identity_id}")
@@ -167,14 +207,41 @@ async def update_identity(identity_id: int, body: IdentityIn, db: DbSession, use
         if clash:
             raise HTTPException(409, "employee_id already in use")
         ident.employee_id = body.employee_id
-    manager_id = await _resolve_manager(db, body.manager_employee_id)
+    username, email = _clean(body.username), _clean(body.email)
+    await _reject_taken(db, username=username, email=email, exclude_id=identity_id)
+    manager_id = await _resolve_manager(db, _clean(body.manager_employee_id))
     await _check_cycle(db, identity_id, manager_id)
-    ident.username = body.username
-    ident.email = body.email
-    ident.first_name = body.first_name
-    ident.last_name = body.last_name
-    ident.department = body.department
-    ident.job_title = body.job_title
+    logins_deactivated = 0
+    if not body.is_active and ident.is_active:
+        if identity_id == user.identity_id:
+            raise HTTPException(400, "Cannot deactivate your own identity")
+        # One act, one outcome: deactivating the person also deactivates
+        # their login(s), so no live login outlives the person. Reactivating
+        # the person does NOT restore logins - that stays an explicit admin
+        # action in the Users tab (least privilege).
+        logins = (
+            await db.execute(select(User).where(User.identity_id == identity_id))
+        ).scalars().all()
+        for login in logins:
+            if not login.is_active:
+                continue
+            login.is_active = False
+            logins_deactivated += 1
+            await append_audit(
+                db,
+                actor_id=user.id,
+                actor_username=user.identity.username or "",
+                action="user_status_changed",
+                entity_type="user",
+                entity_id=login.id,
+                details={"is_active": False, "via": "identity_deactivated"},
+            )
+    ident.username = username
+    ident.email = email
+    ident.first_name = _clean(body.first_name)
+    ident.last_name = _clean(body.last_name)
+    ident.department = _clean(body.department)
+    ident.job_title = _clean(body.job_title)
     ident.manager_id = manager_id
     ident.is_active = body.is_active
     await append_audit(
@@ -184,7 +251,11 @@ async def update_identity(identity_id: int, body: IdentityIn, db: DbSession, use
         action="identity_updated",
         entity_type="identity",
         entity_id=identity_id,
-        details={"employee_id": ident.employee_id},
+        details={
+            "employee_id": ident.employee_id,
+            "is_active": ident.is_active,
+            "logins_deactivated": logins_deactivated,
+        },
     )
     await db.commit()
     return IdentityOut.model_validate(ident).model_dump()
@@ -193,6 +264,20 @@ async def delete_identity(identity_id: int, db: DbSession, user: CertAdminUser):
     ident = await db.get(Identity, identity_id)
     if ident is None:
         raise HTTPException(404, "Identity not found")
+    # Referential guard: a person with a login or linked accounts is
+    # deactivated, not deleted (the audit chain keeps actor ids; accounts
+    # keep their owner). Answer 409 instead of an IntegrityError 500.
+    n_logins = await db.scalar(
+        select(func.count()).select_from(User).where(User.identity_id == identity_id)
+    )
+    n_accounts = await db.scalar(
+        select(func.count()).select_from(Account).where(Account.identity_id == identity_id)
+    )
+    if n_logins or n_accounts:
+        raise HTTPException(
+            409,
+            f"Identity has {n_logins} login(s) and {n_accounts} linked account(s) - deactivate it instead of deleting",
+        )
     employee_id = ident.employee_id
     await db.delete(ident)
     await append_audit(

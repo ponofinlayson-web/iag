@@ -306,7 +306,10 @@ export interface UserRow {
 }
 
 export interface UserCreateInput {
-  identity_id: number;
+  /** Existing person. Exactly one of identity_id / identity. */
+  identity_id?: number;
+  /** New person: a manual identity (source "manual") created together with the login. */
+  identity?: IdentityInput;
   role: Role;
   password: string;
 }
@@ -539,16 +542,24 @@ export const api = {
       }),
   },
   identities: {
-    list: (params: { q?: string; department?: string; page?: number; page_size?: number }) =>
-      request<Paged<Identity>>(`/api/identities?${toQuery(params)}`),
+    /** include_inactive: the Identities screen shows deactivated people too
+     *  (so they can be reactivated); typeaheads keep the active-only default. */
+    list: (params: {
+      q?: string;
+      department?: string;
+      page?: number;
+      page_size?: number;
+      include_inactive?: boolean;
+    }) => request<Paged<Identity>>(`/api/identities?${toQuery(params)}`),
     get: (id: number) => request<Identity>(`/api/identities/${id}`),
+    /** Creates a local identity (source "manual"); returns the stored row. */
     create: (input: IdentityInput) =>
-      request<{ id: number }>("/api/identities", {
+      request<Identity>("/api/identities", {
         method: "POST",
         body: JSON.stringify(input),
       }),
     update: (id: number, input: IdentityInput) =>
-      request<{ ok: boolean }>(`/api/identities/${id}`, {
+      request<Identity>(`/api/identities/${id}`, {
         method: "PUT",
         body: JSON.stringify(input),
       }),

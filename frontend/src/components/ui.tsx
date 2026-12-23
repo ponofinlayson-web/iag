@@ -99,13 +99,18 @@ export function Typeahead({
   onSelect,
   onTextChange,
   placeholder,
+  initial,
 }: {
   lookup: (q: string) => Promise<TypeaheadItem[]>;
   onSelect: (item: TypeaheadItem | null) => void;
   onTextChange?: (text: string) => void;
   placeholder?: string;
+  /** Pre-selected item for edit forms: shown as the initial text. The
+   *  parent already holds the value, so onSelect is NOT fired on mount;
+   *  editing the text clears the selection like any other. */
+  initial?: TypeaheadItem;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initial?.label ?? "");
   const [items, setItems] = useState<TypeaheadItem[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);

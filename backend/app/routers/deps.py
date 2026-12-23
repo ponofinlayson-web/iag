@@ -71,7 +71,10 @@ async def get_current_user(
     if payload is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
     user = await db.get(User, int(payload["sub"]))
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or not (user.identity and user.identity.is_active):
+        # A deactivated person loses access on the next request, whichever
+        # path deactivated them (Identities tab, SCIM, API) - even when a
+        # login row was left active.
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
     if user.must_change_password:
         # An admin-set password is a temporary credential. The SPA gates on

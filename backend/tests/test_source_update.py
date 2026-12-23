@@ -30,7 +30,9 @@ def test_update_source_sets_owner_after_creation(admin_client):
     r = admin_client.put(f"/api/sources/{src_id}", json={"owner_employee_id": "E-1"})
 
     assert r.status_code == 200, r.text
-    assert r.json()["changed"] == ["owner"]
+    # `changed` keys mirror the request field names (and the audit `changes`
+    # dict); the nested `owner` block below is a different, response-only shape.
+    assert r.json()["changed"] == ["owner_employee_id"]
     assert r.json()["owner_identity_id"] is not None
     # The owner must be readable back, or nobody can tell why reviewer
     # resolution skipped every account in this source.

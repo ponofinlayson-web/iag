@@ -165,7 +165,8 @@ description, type, owner, and the active flag — via `PUT /api/sources/{id}`.
 Keys absent from the request keep their stored value, so a partial update
 cannot silently wipe a field; a blank `description` or `owner_employee_id`
 clears it. Retyping a source that still holds connector config is refused
-(409) because the config is adapter-specific — clear the connector first. **[V]**
+(409) because the config is adapter-specific — clear the connector first with
+`DELETE /api/sources/{id}/connector`. **[V]**
 
 The owner is returned on both the list and detail responses, because it
 drives `source_owner` reviewer resolution: if a source has no owner **with a
@@ -322,6 +323,13 @@ temporary password cannot keep working through scripts or a reused session. **[V
   are stored separately from the URL (`$SECRET` placeholder).
 - **CSV-on-URL** — scheduled re-pull.
 
+**Connector lifecycle.** `PUT /api/sources/{id}/connector` merges config
+(keys absent from the request keep their stored value; blank clears) and
+validates it live before saving. `DELETE /api/sources/{id}/connector` clears
+config, secret, and schedule in one audited step (`source_connector_cleared`)
+and is the only way to detach a connector — a source must be detached before
+its type can change. **[V]**
+
 Sync workers run inside app replicas (never a separate writer) on
 `IAG_CONNECTOR_POLL_SECONDS`; stuck runs are reclaimed after
 `IAG_CONNECTOR_STUCK_MINUTES`. Manual sync is available per source
@@ -362,7 +370,7 @@ curl -fsS -b jar.txt http://localhost:8090/api/audit/verify
 ```bash
 cd backend && uv sync
 IAG_ENV=test IAG_SECRET_KEY=test-secret-key-0123456789abcdef0123456789abcdef \
-  uv run pytest tests/ -q        # 303 tests, SQLite, no Docker needed [V]
+  uv run pytest tests/ -q        # 309 tests, SQLite, no Docker needed [V]
 ```
 
 ### 8.3 Fault-tolerance smoke
@@ -494,7 +502,7 @@ host, seeded with a synthetic 30-identity / 3-source / 40-account dataset.
 
 | Check | Result |
 | --- | --- |
-| Backend suite (pytest, SQLite) | **303/303 passed** (290 prior + 13 regression tests) |
+| Backend suite (pytest, SQLite) | **309/309 passed** (290 prior + 19 regression tests) |
 | Stack boot | `iag-db` healthy → migrate exited → 3× app healthy → nginx 8090 |
 | Health | `{"status":"ok","service":"iag-api","version":"0.3.0"}` |
 | Audit chain | `{"valid":true,"entries":121}` after a full campaign workflow |
@@ -504,6 +512,7 @@ host, seeded with a synthetic 30-identity / 3-source / 40-account dataset.
 | Review decisions | revoke-without-comment → 400; revoke + bulk approve → 23/40 decided |
 | Authorization matrix | API key read 200 · write 403 · keys-manage-keys 403 · revoked 401 · anonymous 401 |
 | Must-change gate | 403 on every non-auth route until the password is changed |
+| Connector lifecycle | retype while configured → 409; `DELETE …/connector` → retype 200; cleared source reports `configured: false` |
 | UI walkthrough (real browser) | all 15 routes render with zero console errors and zero failed API calls |
 | RBAC in the UI | reviewer sees Dashboard + Reviews only; forbidden routes render a bare 403 with no nav shell |
 
@@ -519,6 +528,11 @@ Fixes contributed during validation:
   which made `source_owner` reviewer resolution hard to diagnose.
 - **`must_change_password` was a UI-only gate.** The API never enforced it, so
   an administrator's temporary password worked indefinitely via direct calls.
+- **Retyping a connected source was a dead end.** The 409 said "clear the
+  connector config first", but nothing could: `PUT …/connector` merges and
+  always stores a non-empty JSON string (even `{}`), which the guard read as
+  "configured". `DELETE /api/sources/{id}/connector` now exists, and the guard
+  tests parsed emptiness instead of string truthiness.
 
 ## 11. Where to read more
 

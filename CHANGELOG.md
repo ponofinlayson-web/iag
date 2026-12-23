@@ -18,6 +18,20 @@ All notable changes to IAG are documented here. Format follows
   indefinitely for any caller that skipped the UI (curl, scripts, a reused
   session). A must-change session may now reach only `/api/auth/me`,
   `/api/auth/logout`, and `/api/auth/change-password`; everything else is 403.
+- **Retyping a connected source was a dead end.** `PUT /api/sources/{id}`
+  refused a `source_type` change while connector config was present (409,
+  "clear the connector config first") but nothing could clear it: the guard
+  tested string truthiness, and `PUT …/connector` always stores a non-empty
+  JSON string — even `{}`. The guard now tests parsed emptiness, and
+  `DELETE /api/sources/{id}/connector` actually clears it (see Added).
+- **`entitlements_superseded` over-counted.** An account that existed with no
+  entitlement reference and received its first one on re-upload was reported as
+  superseded. Only a replacement of an existing reference counts.
+- **`PUT /api/sources/{id}` could not distinguish `null` from "absent".** With
+  `str | None = None` fields, `{"description": null}` and an omitted key were
+  the same request. Absent-vs-null is now decided on `model_fields_set` for
+  `description` and `owner_employee_id`: absent keeps the stored value, `null`
+  or blank clears it.
 
 ### Added
 
@@ -34,12 +48,17 @@ All notable changes to IAG are documented here. Format follows
   entitlement reference (REQUIREMENTS 3.3), so a snapshot that repeats an
   account value supersedes the earlier row. That drop is now reported in the
   response and in the `source_upload` audit entry instead of being silent.
+- **`DELETE /api/sources/{id}/connector`** — clears connector config, secret
+  and schedule in one audited step (`source_connector_cleared`); answers
+  `{"cleared": false}` when there was nothing to clear. This is the action the
+  retype guard's 409 was always pointing at.
 
 ### Docs
 
 - Admin guide: document source editing, owner visibility, upload supersede
-  semantics, and server-side password-change enforcement; test count 290 →
-  303; new Appendix B with validation evidence (2026-12-22).
+  semantics, server-side password-change enforcement, and the connector
+  lifecycle (merge-on-PUT, DELETE to detach); test count 290 → 309; new
+  Appendix B with validation evidence (2026-12-22).
 
 ## [0.3.1] - 2026-08-29
 ### Added

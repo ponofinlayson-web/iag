@@ -391,7 +391,7 @@ Q5 (product gap, NOT a bug — needs a decision): one Account carries exactly
    means a junction table + migration + a re-litigated REQUIREMENTS 3.3.
    Do NOT do this casually.
 Q6 (push, needs explicit go-ahead): branch
-   `hardening/upload-crash-source-update-auth-gate` holds 10 local commits
+   `hardening/upload-crash-source-update-auth-gate` holds 11 local commits
    (code: 01bca34, aa0e7e1, 9bdc6f4, 91bad78, 0f060e9 - LDAP DN-first search,
    f5cfcfa - local identity/user creation, both 2026-12-23; docs/handoff
    after them - see `git log main..HEAD`), 347

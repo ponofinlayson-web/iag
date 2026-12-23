@@ -76,6 +76,27 @@ All notable changes to IAG are documented here. Format follows
 - **The must-change allow-list is `root_path`-safe.** It compared the raw URL
   path; routing matches on the root_path-stripped path, so under a prefixed
   deployment the user would have been locked out of `/api/auth/me` itself.
+- **LDAP connector: DN-first search.** `scope` (`subtree` by default, `one`,
+  `base`) and `object_class` (`person` by default; `*` = every entry;
+  comma-separated = any of them) replace hand-written filters for the
+  common case; the custom `filter` stays as an advanced override. Entries
+  without an account attribute (containers, groups in a wildcard search)
+  and the bind account itself are never imported. Sync-run stats gain
+  `accounts_fetched` and `entries_skipped`, shown in run history, so a run
+  that fetched nothing against a populated source is visible instead of a
+  clean "done" (found live: a glauth source synced "successfully" with 0
+  accounts because the AD default filter matched nothing).
+
+### Changed
+
+- **LDAP account-value fallback order** is `account_attr` → `uid` →
+  `userPrincipalName` → `mail`; previously `uid` was not consulted and the
+  entry DN was the last resort, so posix-style directories imported
+  `eng1@corp.example.com` — or containers under their DN — unless
+  `account_attr` was set explicitly.
+- **LDAP save-time validation probes with the configured filter and scope**
+  (LIMIT 1) instead of a generic `(objectClass=*)`; an invalid `scope` or
+  `object_class` is refused before any connection is made.
 
 ### Docs
 
@@ -86,6 +107,10 @@ All notable changes to IAG are documented here. Format follows
   290 → 324; new Appendix B with validation evidence (2026-12-22). The
   admin-guide edits live in `docs/admin-guide.md`, the source `forge export`
   regenerates the MDX from.
+- Admin guide §6 (2026-12-23): the LDAP connector is DN-first — scope, object
+  class, skipped entries, new run-stats fields; the connector form is
+  relabelled accordingly (scope select, object-class suggestions, advanced
+  filter last).
 
 ## [0.3.1] - 2026-08-29
 ### Added

@@ -599,3 +599,229 @@ def test_worker_pass_through_real_registry(admin_client, worker_session):
     finally:
         con.close()
     assert admin_client.get("/api/audit/verify").json()["valid"] is True
+
+
+# ------------------------------------------------- LDAP: DN-first search
+# scope + object_class replace hand-written filters for the common case;
+# entries that are not accounts and the bind account itself are skipped.
+
+
+def _mock_ldap_tree():
+    """A directory with containers, a posix-style child OU, a group and a
+    service account: the shapes a wildcard (DN-first) search returns."""
+    from ldap3 import MOCK_SYNC
+    from ldap3 import Connection as LdapConnection
+    from ldap3 import Server
+
+    server = Server("mock.local", get_info=MOCK_SYNC)
+    conn = LdapConnection(
+        server,
+        user="cn=admin,ou=svc,dc=example,dc=com",
+        password="pw",
+        client_strategy=MOCK_SYNC,
+    )
+    conn.bind()
+    for dn, classes, attrs in [
+        (
+            "ou=people,dc=example,dc=com",
+            ["organizationalUnit"],
+            {"objectClass": ["organizationalUnit"], "ou": ["people"]},
+        ),
+        (
+            "cn=alice,ou=people,dc=example,dc=com",
+            ["person"],
+            {
+                "objectClass": ["person"],
+                "sAMAccountName": ["alice"],
+                "userPrincipalName": ["alice@x.io"],
+                "memberOf": ["CN=Eng-Admins,OU=groups,DC=example,dc=com"],
+            },
+        ),
+        (
+            "cn=bob,ou=people,dc=example,dc=com",
+            ["person"],
+            {"objectClass": ["person"], "sAMAccountName": ["bob"]},
+        ),
+        (
+            "ou=contractors,ou=people,dc=example,dc=com",
+            ["organizationalUnit"],
+            {"objectClass": ["organizationalUnit"], "ou": ["contractors"]},
+        ),
+        (
+            "cn=carol,ou=contractors,ou=people,dc=example,dc=com",
+            ["posixAccount"],
+            {
+                "objectClass": ["posixAccount", "shadowAccount"],
+                "uid": ["carol"],
+                "userPrincipalName": ["carol@x.io"],
+                "mail": ["carol@x.io"],
+                "memberOf": ["ou=VPN-Users,ou=groups,dc=example,dc=com"],
+            },
+        ),
+        (
+            "ou=vpn,ou=groups,dc=example,dc=com",
+            ["posixGroup"],
+            {"objectClass": ["posixGroup"], "cn": ["vpn"]},
+        ),
+        (
+            "cn=admin,ou=svc,dc=example,dc=com",
+            ["person"],
+            {"objectClass": ["person"], "sAMAccountName": ["admin"]},
+        ),
+    ]:
+        conn.add(dn, classes, attrs)
+    return conn
+
+
+TREE_CFG = {
+    **LDAP_CFG,
+    "base_dn": "dc=example,dc=com",
+    "bind_dn": "cn=admin,ou=svc,dc=example,dc=com",
+}
+
+
+def _values(snap):
+    return {a.value for a in snap.accounts}
+
+
+def test_ldap_scope_one_level_excludes_grandchildren(monkeypatch):
+    conn = _mock_ldap_tree()
+    _patch_connect(monkeypatch, conn)
+    snap = asyncio.run(LdapAdapter().fetch(
+        {**TREE_CFG, "base_dn": "ou=people,dc=example,dc=com", "scope": "one",
+         "object_class": "person,posixAccount"}, "pw"))
+    assert _values(snap) == {"alice", "bob"}  # carol is one level deeper
+
+
+def test_ldap_scope_base_returns_only_the_base_object(monkeypatch):
+    conn = _mock_ldap_tree()
+    _patch_connect(monkeypatch, conn)
+    snap = asyncio.run(LdapAdapter().fetch(
+        {**TREE_CFG, "base_dn": "cn=alice,ou=people,dc=example,dc=com",
+         "scope": "base"}, "pw"))
+    assert _values(snap) == {"alice"}
+
+
+def test_ldap_default_scope_is_subtree(monkeypatch):
+    conn = _mock_ldap_tree()
+    _patch_connect(monkeypatch, conn)
+    snap = asyncio.run(LdapAdapter().fetch(
+        {**TREE_CFG, "base_dn": "ou=people,dc=example,dc=com",
+         "object_class": "person,posixAccount"}, "pw"))
+    assert _values(snap) == {"alice", "bob", "carol"}
+
+
+def test_ldap_default_object_class_is_person(monkeypatch):
+    """No object_class and no filter -> (objectClass=person): AD groups and
+    computers carry sAMAccountName too, so 'any entry' is not the default.
+    The bind account is excluded even when it matches the filter."""
+    conn = _mock_ldap_tree()
+    _patch_connect(monkeypatch, conn)
+    snap = asyncio.run(LdapAdapter().fetch(TREE_CFG, "pw"))
+    assert _values(snap) == {"alice", "bob"}  # carol is posixAccount, admin binds
+    assert snap.entries_skipped == 1
+
+
+def test_ldap_any_object_class_skips_non_accounts(monkeypatch):
+    """'*' returns containers and groups too; they have no account attribute
+    and must be skipped (counted), never imported under their DN."""
+    conn = _mock_ldap_tree()
+    _patch_connect(monkeypatch, conn)
+    snap = asyncio.run(LdapAdapter().fetch({**TREE_CFG, "object_class": "*"}, "pw"))
+    assert _values(snap) == {"alice", "bob", "carol"}
+    assert snap.entries_skipped == 4  # ou=people, ou=contractors, ou=vpn, bind acct
+    assert not any(v.lower().startswith(("ou=", "cn=")) for v in _values(snap))
+
+
+def test_ldap_bind_account_is_never_imported(monkeypatch):
+    """Matched by DN with case/spacing differences, as directories echo it."""
+    conn = _mock_ldap_tree()
+    _patch_connect(monkeypatch, conn)
+    cfg = {**TREE_CFG, "object_class": "person,posixAccount",
+           "bind_dn": "CN=Admin, OU=svc, dc=example, dc=com"}
+    snap = asyncio.run(LdapAdapter().fetch(cfg, "pw"))
+    assert _values(snap) == {"alice", "bob", "carol"}
+    assert snap.entries_skipped == 1
+
+
+def test_ldap_uid_fallback_precedes_upn_and_mail(monkeypatch):
+    """carol has no sAMAccountName: uid wins over userPrincipalName/mail, so
+    posix directories yield 'carol', not 'carol@x.io', with account_attr
+    left at its default."""
+    conn = _mock_ldap_tree()
+    _patch_connect(monkeypatch, conn)
+    cfg = {k: v for k, v in TREE_CFG.items() if k != "account_attr"}
+    snap = asyncio.run(LdapAdapter().fetch({**cfg, "filter": "(uid=carol)"}, "pw"))
+    assert [a.value for a in snap.accounts] == ["carol"]
+    assert snap.accounts[0].entitlements == ("VPN-Users",)
+
+
+def test_ldap_custom_filter_overrides_object_class(monkeypatch):
+    conn = _mock_ldap_tree()
+    seen = []
+    real_search = conn.search
+
+    def spy(*args, **kwargs):
+        seen.append(args[1])
+        return real_search(*args, **kwargs)
+
+    conn.search = spy
+    _patch_connect(monkeypatch, conn)
+    snap = asyncio.run(LdapAdapter().fetch(
+        {**TREE_CFG, "object_class": "person", "filter": "(uid=carol)"}, "pw"))
+    assert seen and all(f == "(uid=carol)" for f in seen)
+    assert _values(snap) == {"carol"}  # posixAccount: the custom filter won
+
+
+def test_ldap_object_class_list_builds_or_filter(monkeypatch):
+    conn = _mock_ldap_tree()
+    seen = []
+    real_search = conn.search
+
+    def spy(*args, **kwargs):
+        seen.append(args[1])
+        return real_search(*args, **kwargs)
+
+    conn.search = spy
+    _patch_connect(monkeypatch, conn)
+    asyncio.run(LdapAdapter().fetch(
+        {**TREE_CFG, "object_class": "person, posixAccount"}, "pw"))
+    assert seen == ["(|(objectClass=person)(objectClass=posixAccount))"]
+
+
+def test_ldap_object_class_rejects_filter_injection(monkeypatch):
+    def never(*a, **k):
+        raise AssertionError("must not connect when the config shape is bad")
+
+    monkeypatch.setattr("app.core.connectors._ldap_connect", never)
+    with pytest.raises(ValueError, match="object_class"):
+        LdapAdapter().validate({**TREE_CFG, "object_class": "person)(uid=*"}, "pw")
+
+
+def test_ldap_bad_scope_fails_at_save_before_connecting(monkeypatch):
+    def never(*a, **k):
+        raise AssertionError("must not connect when the config shape is bad")
+
+    monkeypatch.setattr("app.core.connectors._ldap_connect", never)
+    with pytest.raises(ValueError, match="scope"):
+        LdapAdapter().validate({**TREE_CFG, "scope": "everywhere"}, "pw")
+
+
+def test_ldap_validate_probes_with_configured_filter_and_scope(monkeypatch):
+    """The save-time probe runs the real filter and scope (LIMIT 1), so a
+    bad object class or filter is refused at write time."""
+    from ldap3 import LEVEL
+
+    conn = _mock_ldap_tree()
+    seen = []
+    real_search = conn.search
+
+    def spy(*args, **kwargs):
+        seen.append((args[1], kwargs.get("search_scope"), kwargs.get("size_limit")))
+        return real_search(*args, **kwargs)
+
+    conn.search = spy
+    _patch_connect(monkeypatch, conn)
+    LdapAdapter().validate(
+        {**TREE_CFG, "scope": "one", "object_class": "posixAccount"}, "pw")
+    assert seen == [("(objectClass=posixAccount)", LEVEL, 1)]

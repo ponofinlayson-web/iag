@@ -197,3 +197,44 @@ def test_manual_sync_end_to_end_via_api(admin_client, worker_session, tmp_path):
     assert det["stats"]["accounts_created"] == 1
     assert det["stats"]["entitlements_created"] == 1
     assert admin_client.get("/api/audit/verify").json()["valid"] is True
+
+
+def test_sync_run_stats_report_fetched_and_skipped(admin_client, worker_session, tmp_path):
+    """Run stats carry what the adapter delivered - accounts_fetched and
+    entries_skipped - so a run that fetched nothing against a populated
+    source (LDAP filter matching no accounts) is visible in run history."""
+    import asyncio
+    from datetime import timedelta
+
+    from app.core.sync_worker import AccountRecord, SyncSnapshot, run_pass
+    from app.models.identity import utcnow
+    from app.models.source import DataSource
+
+    sid = _make_source(admin_client)
+    r = admin_client.put(f"/api/sources/{sid}/connector", json={
+        "config": _sql_config(_upstream_db(tmp_path)),
+    })
+    assert r.status_code == 200, r.text
+    rid = admin_client.post(f"/api/sources/{sid}/sync").json()["run_id"]
+
+    async def fake_fetch(config, secret):
+        return SyncSnapshot(
+            accounts=[AccountRecord(value="alice", entitlements=("Eng-Admins",))],
+            entries_skipped=3,
+        )
+
+    async def go():
+        async with worker_session() as maker:
+            async with maker() as s:
+                src = await s.get(DataSource, sid)
+                src.next_sync_at = utcnow() - timedelta(minutes=5)
+                await s.commit()
+            return await run_pass(maker, fetch=fake_fetch)
+
+    stats = asyncio.run(go())
+    assert stats["claimed"] == 1 and stats["completed"] == 1, stats
+    det = admin_client.get(f"/api/syncs/{rid}").json()
+    assert det["status"] == "done"
+    assert det["stats"]["accounts_fetched"] == 1
+    assert det["stats"]["entries_skipped"] == 3
+    assert det["stats"]["accounts_created"] == 1

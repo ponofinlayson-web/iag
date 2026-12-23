@@ -320,8 +320,20 @@ toward the same lockout as login (`423` while locked). **[V]**
 
 - **CSV upload** — natural-key entitlement upsert; simplest path to a
   populated catalog.
-- **LDAP/AD** — bind + search validated live at config save (PUT runs a real
-  probe); sync normalizes posixAccount users and groups.
+- **LDAP/AD** — DN-first search: the Base DN is searched with a scope
+  (subtree by default, one level, or the Base DN's own object only) for an
+  object class — `person` by default (Active Directory users),
+  `posixAccount` for OpenLDAP-style directories, `*` for every entry under
+  a DN that holds only accounts, or several classes comma-separated. No
+  filter syntax is needed; a custom LDAP filter remains as an advanced
+  override. The account value is the configured attribute (`sAMAccountName`
+  by default) falling back to `uid`, `userPrincipalName`, `mail`; entries
+  that have none of these (containers, groups) and the bind account itself
+  are never imported. Each run records `accounts_fetched` and
+  `entries_skipped` (shown in run history), so a search that matched no
+  accounts is visible instead of a clean "done". Saving runs the real bind
+  and a one-entry search with your filter and scope, so a bad scope, class
+  or filter is refused at write time.
 - **Entra ID** — group writes for enforcement; no local tenant is required
   for sync-only use.
 - **SQL** — admin-supplied query; validation runs `LIMIT 1` for real; secrets

@@ -391,8 +391,9 @@ Q5 (product gap, NOT a bug — needs a decision): one Account carries exactly
    means a junction table + migration + a re-litigated REQUIREMENTS 3.3.
    Do NOT do this casually.
 Q6 (push, needs explicit go-ahead): branch
-   `hardening/upload-crash-source-update-auth-gate` holds 4 local commits
-   (01bca34, aa0e7e1, 9bdc6f4, 91bad78), 324 tests green, adversarially
+   `hardening/upload-crash-source-update-auth-gate` holds 6 local commits
+   (code: 01bca34, aa0e7e1, 9bdc6f4, 91bad78; docs/handoff after it - see
+   `git log main..HEAD`), 324 tests green, adversarially
    reviewed by the OpenHands agent (3 passes + 2 verification passes, no
    open blockers; replies in G:\projects\scratch\iag-review\replies).
    NOT pushed - gh CLI is not installed on this host. Branch + PR per

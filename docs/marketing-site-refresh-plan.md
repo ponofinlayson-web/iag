@@ -14,7 +14,7 @@ different directions at once:
 
 | Claim | Live site | Docs (before) | Actual (verified 2026-12-22) |
 |---|---|---|---|
-| Backend tests | **288** | 290 | **N** (323 when this plan was last updated; re-run pytest, never copy this) |
+| Backend tests | **288** | 290 | **N** (re-run pytest on the shipping commit; never copy a number from this document) |
 | Version | v0.3.0 | 0.3.0 | last tag `v0.3.0`; `CHANGELOG.md` records an untagged `[0.3.1] - 2026-08-29` |
 
 The docs were updated to the current count in this pass (this plan was first
@@ -112,7 +112,7 @@ endpoints) and made `must_change_password` blocking (behaviour change).
 not carry a version it cannot keep current.
 
 ### 5.2 The 288 → N jump
-A jump of roughly 35 tests is a good story, not a correction to hide. Replace
+A jump of N - 288 tests is a good story, not a correction to hide. Replace
 the bare number with a dated one (`N backend tests · Dec 2026`) so it is
 self-evidently a snapshot rather than a promise.
 

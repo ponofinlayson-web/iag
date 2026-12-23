@@ -38,7 +38,7 @@
 9. [Troubleshooting](#9-troubleshooting)
 10. [Appendix A — Validation evidence (2026-08-26)](#appendix-a--validation-evidence-2026-08-26)
 11. [Appendix B — Validation evidence (2026-12-22)](#appendix-b--validation-evidence-2026-12-22)
-11. [Where to read more](#11-where-to-read-more)
+12. [Where to read more](#12-where-to-read-more)
 
 ---
 
@@ -163,8 +163,8 @@ configuration, manual **Sync now**, sync history, and account linking
 description, type, owner, and the active flag — via `PUT /api/sources/{id}`.
 Keys absent from the request keep their stored value, so a partial update
 cannot silently wipe a field; a blank `description` or `owner_employee_id`
-clears it. Retyping a source that still holds connector config is refused
-(409) because the config is adapter-specific — clear the connector first with
+clears it. Retyping a source that still holds connector config or a connector
+secret is refused (409) — both are adapter-specific; clear the connector first with
 `DELETE /api/sources/{id}/connector`. **[V]**
 
 The owner is returned on both the list and detail responses, because it
@@ -499,7 +499,7 @@ Fixes contributed during validation (cherry-pickable): env-overridable
 container names in six live scripts; `live_remediation_check` contract fix +
 binds; `smoke.test.sh`; this guide.
 
-## 10a. Appendix B — Validation evidence (2026-12-22)
+## 11. Appendix B — Validation evidence (2026-12-22)
 
 Environment: local dev stack (compose project `iag`) on port 8090, Windows
 host, seeded with a synthetic 30-identity / 3-source / 40-account dataset.
@@ -544,7 +544,7 @@ Fixes contributed during validation:
   password could be made permanent; wrong `current_password` guesses also
   did not count toward lockout. Both fixed.
 
-## 11. Where to read more
+## 12. Where to read more
 
 - `README.md` — getting running
 - `REQUIREMENTS.md` — domain rules, roles, invariants (the contract)

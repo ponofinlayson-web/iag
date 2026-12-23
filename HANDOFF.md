@@ -391,12 +391,14 @@ Q5 (product gap, NOT a bug — needs a decision): one Account carries exactly
    means a junction table + migration + a re-litigated REQUIREMENTS 3.3.
    Do NOT do this casually.
 Q6 (push, needs explicit go-ahead): branch
-   `hardening/upload-crash-source-update-auth-gate` holds 9 local commits
+   `hardening/upload-crash-source-update-auth-gate` holds 10 local commits
    (code: 01bca34, aa0e7e1, 9bdc6f4, 91bad78, 0f060e9 - LDAP DN-first search,
-   2026-12-23; docs/handoff after them - see `git log main..HEAD`), 337
-   tests green, adversarially
+   f5cfcfa - local identity/user creation, both 2026-12-23; docs/handoff
+   after them - see `git log main..HEAD`), 347
+   tests green. Everything up to ac938a3 was
    reviewed by the OpenHands agent (3 passes + 2 verification passes, no
-   open blockers; replies in G:\projects\scratch\iag-review\replies).
+   open blockers; replies in G:\projects\scratch\iag-review\replies);
+   f5cfcfa is NOT yet reviewed - hand it over before the push.
    NOT pushed - gh CLI is not installed on this host. Branch + PR per
    AGENTS.md. The iag-docs clone has an uncommitted iag-admin.mdx mirror;
    do not commit/publish it without the go-ahead in Q3.
@@ -632,6 +634,29 @@ packaging (v0.1 tag + notes) - user's call on priority.
   passed; [V] live on 8091: 28 accounts via wildcard or posixAccount, the 5
   new accounts present. Docs: guide section 6 + MDX mirror (the iag-docs
   copy stays uncommitted - Q3).
+- **Local identity + user creation** (user request: "no way to add a user
+  locally in the Users tab... no way to add an identity locally... use
+  industry best practices"). Diagnosis [V]: the API already had
+  POST /api/identities (source=manual) but the Identities tab had no forms,
+  and Users > Add user dead-ended for a person in no feed; DELETE of a
+  person with a login had no referential guard. Built - commit f5cfcfa,
+  10 new tests, [V] 347 passed, [V] live on 8091 (bundle carries the new
+  strings; read-only API check, no test data written):
+  Identities CRUD (add/edit/deactivate/reactivate/delete, Source: manual
+  provenance, delete offers "Deactivate instead" on 409), Users > Add user
+  > "New person" (POST /api/users {identity:{...}} = person + login in one
+  transaction), 409 instead of IntegrityError 500 on duplicates, blanks
+  stored NULL. Found on the way [V]: deactivating a person did NOT disable
+  their login (auth checked users.is_active only) and deactivated people
+  vanished from the only tab that could reactivate them (list was
+  active-only) -> PUT is_active=false deactivates the logins in the same
+  transaction (audited), login + get_current_user refuse inactive
+  identities from any path (UI, SCIM, API), include_inactive=true lists
+  them, self-deactivation refused, reactivation does not restore logins,
+  no login for an inactive person (409). Docs: guide 4.2 + 4.10, MDX
+  mirror (iag-docs copy uncommitted - Q3). Design decisions were taken
+  under the "best practices" mandate, not individually ratified - confirm
+  with the user alongside the 8091 comparison.
 - Host tooling for the user: ldp.exe (RSAT Optional Feature, not installed
   on this host), Apache Directory Studio. glauth `LimitFailedBinds` is on.
 - Untracked `research/sailpoint/` appeared in the working tree mid-session

@@ -98,3 +98,57 @@ def test_update_source_is_audited(admin_client):
     # frontend client), so parse it rather than indexing it.
     changes = json.loads(entry["details"])["changes"]
     assert changes["description"]["to"] == "now audited"
+
+
+def test_update_source_explicit_null_clears(admin_client):
+    """`null` and an omitted key are different requests; only null clears."""
+    admin_client.post("/api/identities/import",
+                      files={"file": ("p.csv", io.BytesIO(PEOPLE), "text/csv")})
+    src_id = _make_source(admin_client, name="Null Semantics", description="original",
+                          owner_employee_id="E-1")
+
+    r = admin_client.put(f"/api/sources/{src_id}",
+                         json={"description": None, "owner_employee_id": None})
+
+    assert r.status_code == 200, r.text
+    assert r.json()["changed"] == ["description", "owner_employee_id"]
+    body = admin_client.get(f"/api/sources/{src_id}").json()
+    assert body["description"] is None
+    assert body["owner_identity_id"] is None
+
+
+def test_update_source_is_active_null_is_a_noop(admin_client):
+    """A boolean has no "cleared" state; null must not deactivate anything."""
+    src_id = _make_source(admin_client, name="Still Active")
+
+    r = admin_client.put(f"/api/sources/{src_id}", json={"is_active": None})
+
+    assert r.status_code == 200, r.text
+    assert r.json()["changed"] == []
+    assert r.json()["is_active"] is True
+
+
+def test_owner_change_audits_employee_ids_on_both_sides(admin_client):
+    admin_client.post("/api/identities/import",
+                      files={"file": ("p.csv", io.BytesIO(PEOPLE), "text/csv")})
+    src_id = _make_source(admin_client, owner_employee_id="E-1")
+
+    admin_client.put(f"/api/sources/{src_id}", json={"owner_employee_id": "E-2"})
+
+    audit = admin_client.get("/api/audit", params={"page_size": 200}).json()
+    entry = [e for e in audit["items"] if e["action"] == "source_updated"][-1]
+    changes = json.loads(entry["details"])["changes"]
+    # Same identifier on both sides; an identity PK on one side and an
+    # employee id on the other reads as a change even when it is not one.
+    assert changes["owner_employee_id"] == {"from": "E-1", "to": "E-2"}
+
+
+def test_update_source_response_echoes_changed_fields(admin_client):
+    src_id = _make_source(admin_client, name="Echo Me")
+
+    r = admin_client.put(f"/api/sources/{src_id}",
+                         json={"description": "echoed", "source_type": "ldap"})
+
+    assert r.status_code == 200, r.text
+    assert r.json()["description"] == "echoed"
+    assert r.json()["source_type"] == "ldap"

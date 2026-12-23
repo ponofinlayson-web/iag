@@ -83,10 +83,28 @@ async def logout(response: Response, user: SessionUser):
     return {"ok": True}
 @router.post("/change-password")
 async def change_password(body: ChangePasswordRequest, user: SessionUser, db: DbSession):
+    if user.locked_until and user.locked_until > utcnow():
+        raise HTTPException(status.HTTP_423_LOCKED, "Account locked")
     if not verify_password(body.current_password, user.password_hash):
+        # Same counter as login. Without this the endpoint is an unlimited
+        # password oracle for anyone holding a hijacked session: guess the
+        # current password here, then change it and own the account.
+        user.failed_attempts += 1
+        if user.failed_attempts >= _settings.max_login_attempts:
+            user.locked_until = utcnow() + timedelta(
+                minutes=_settings.lockout_duration_minutes
+            )
+        await db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password incorrect")
+    if verify_password(body.new_password, user.password_hash):
+        # Re-submitting the temporary password must not satisfy a forced
+        # change; that would make it permanent without changing anything.
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "New password must differ from the current password")
     user.password_hash = hash_password(body.new_password)
     user.must_change_password = False
+    user.failed_attempts = 0
+    user.locked_until = None
     await append_audit(
         db,
         actor_id=user.id,

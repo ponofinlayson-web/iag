@@ -81,3 +81,26 @@ def test_upload_is_idempotent_on_re_run(admin_client):
     assert first["accounts_created"] == 1 and first["entitlements_created"] == 1
     assert second["accounts_created"] == 0 and second["entitlements_created"] == 0
     assert second["entitlements_superseded"] == 0
+
+
+def test_first_assignment_is_not_a_supersede(admin_client):
+    """An account that had no entitlement and gains one was never dropped
+    from anything. The first counter reported it as superseded anyway."""
+    admin_client.post("/api/identities/import", files={
+        "file": ("people.csv", io.BytesIO(
+            b"employee_id,username,email,first_name,last_name,department\n"
+            b"E-1,alice,alice@x.io,Alice,Andrews,Engineering\n"), "text/csv")})
+    src_id = admin_client.post("/api/sources", json={
+        "name": "App Directory", "source_type": "csv",
+        "owner_employee_id": "E-ADMIN"}).json()["id"]
+
+    def _upload(rows: bytes):
+        return admin_client.post(f"/api/sources/{src_id}/upload", files={
+            "file": ("access.csv", io.BytesIO(rows), "text/csv")}).json()
+
+    first = _upload(b"account,entitlement,privilege\nalice,,high\n")
+    second = _upload(b"account,entitlement,privilege\nalice,Admin,high\n")
+
+    assert first["entitlements_superseded"] == 0
+    assert second["entitlements_superseded"] == 0
+    assert second["entitlements_created"] == 1

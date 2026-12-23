@@ -173,6 +173,7 @@ def test_cert_admin_403(client, admin_client):
     # u1 is a fresh admin-created account, so the must-change-password gate is
     # live and would return 403 for the wrong reason. Clear it first, then the
     # 403s below genuinely measure the ROLE gate.
+    assert client.get("/api/auth/me").json()["must_change_password"] is True
     assert client.post("/api/auth/change-password", json={
         "current_password": "passw0rd1", "new_password": NEW_PW}).status_code == 200
     assert client.get("/api/users").status_code == 403

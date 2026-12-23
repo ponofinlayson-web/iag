@@ -105,6 +105,8 @@ def test_empty_config_blob_is_not_configured(admin_client, worker_session):
     asyncio.run(_poke())
 
     assert admin_client.get(f"/api/sources/{sid}").json()["connector"]["configured"] is False
+    # trigger_sync must agree with GET / DELETE about what "configured" means
+    assert admin_client.post(f"/api/sources/{sid}/sync").status_code == 400
 
 
 def test_delete_connector_on_plain_csv_source_is_400(admin_client):
@@ -123,4 +125,65 @@ def test_delete_connector_is_audited(admin_client, monkeypatch):
     admin_client.delete(f"/api/sources/{sid}/connector")
 
     audit = admin_client.get("/api/audit", params={"page_size": 200}).json()
-    assert any(e["action"] == "source_connector_cleared" for e in audit["items"])
+    entry = [e for e in audit["items"] if e["action"] == "source_connector_cleared"]
+    assert len(entry) == 1
+    assert entry[0]["entity_id"] == sid
+    # The record must say what was dropped, not merely that something was.
+    assert json.loads(entry[0]["details"]) == {
+        "type": "ldap", "had_secret": True, "interval_minutes": 60}
+
+
+def test_delete_connector_with_nothing_to_clear_reports_false(admin_client):
+    """Connector-capable but never configured: 200, nothing cleared, and no
+    audit entry claiming otherwise."""
+    sid = _csv_source(admin_client, "Retyped, Never Connected")
+    admin_client.put(f"/api/sources/{sid}", json={"source_type": "ldap"})
+
+    r = admin_client.delete(f"/api/sources/{sid}/connector")
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"ok": True, "cleared": False}
+    audit = admin_client.get("/api/audit", params={"page_size": 200}).json()
+    assert not any(e["action"] == "source_connector_cleared" for e in audit["items"])
+
+
+def test_put_connector_explicit_null_clears_only_that_key(admin_client, monkeypatch):
+    """null clears like "" does; the other keys survive the merge."""
+    sid = _csv_source(admin_client)
+    admin_client.put(f"/api/sources/{sid}", json={"source_type": "ldap"})
+    _connect(admin_client, monkeypatch, sid)
+
+    r = admin_client.put(f"/api/sources/{sid}/connector", json={"config": {"url": None}})
+
+    assert r.status_code == 200, r.text
+    block = admin_client.get(f"/api/sources/{sid}").json()["connector"]
+    assert "url" not in block["config"]
+    assert block["config"]["base_dn"] == "dc=example,dc=com"
+    assert block["configured"] is True
+
+
+def test_put_connector_survives_malformed_stored_blob(admin_client, monkeypatch, worker_session):
+    """A corrupt blob must read as "no config", not 500 the next PUT."""
+    sid = _csv_source(admin_client)
+    admin_client.put(f"/api/sources/{sid}", json={"source_type": "ldap"})
+
+    import asyncio  # noqa: PLC0415
+
+    from app.models.source import DataSource  # noqa: PLC0415
+
+    async def _poke():
+        async with worker_session() as maker:
+            async with maker() as s:
+                row = await s.get(DataSource, sid)
+                row.connector_config = "not json"
+                await s.commit()
+
+    asyncio.run(_poke())
+    _patch_adapter(monkeypatch)
+
+    r = admin_client.put(f"/api/sources/{sid}/connector",
+                         json={"config": {"url": "ldap://example.invalid"}})
+
+    assert r.status_code == 200, r.text
+    block = admin_client.get(f"/api/sources/{sid}").json()["connector"]
+    assert block["config"] == {"url": "ldap://example.invalid"}

@@ -35,6 +35,25 @@ Principal = User | ApiKeyPrincipal
 def get_settings() -> Settings:
     return _settings
 
+# Endpoints a must-change session may still reach.
+_PASSWORD_CHANGE_ALLOWED = frozenset({
+    "/api/auth/me", "/api/auth/logout", "/api/auth/change-password"})
+
+
+def _route_path(request: Request) -> str:
+    """Request path with the root_path prefix removed.
+
+    Routing matches on the stripped path; `request.url.path` is the raw one.
+    Under a non-empty root_path an exact allow-list on the raw path would
+    never match and would lock the user out of /api/auth/me itself.
+    """
+    path = request.url.path
+    root = request.scope.get("root_path") or ""
+    if root and path.startswith(root):
+        return path[len(root):]
+    return path
+
+
 async def get_current_user(
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -54,8 +73,7 @@ async def get_current_user(
         # this flag, but a UI gate is advisory only: without this check the
         # temporary password keeps working indefinitely for anyone who skips
         # the UI (curl, a script, a reused session).
-        allowed = {"/api/auth/me", "/api/auth/logout", "/api/auth/change-password"}
-        if request.url.path not in allowed:
+        if _route_path(request) not in _PASSWORD_CHANGE_ALLOWED:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Password change required")
     return user
 

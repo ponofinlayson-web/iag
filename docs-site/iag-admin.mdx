@@ -309,7 +309,10 @@ or resets a login, `must_change_password` is set. The SPA gates on it, and
 the API enforces it too: a must-change session may only call
 `/api/auth/me`, `/api/auth/logout`, and `/api/auth/change-password`.
 Every other route returns `403 {"detail": "Password change required"}`, so a
-temporary password cannot keep working through scripts or a reused session. **[V]**
+temporary password cannot keep working through scripts or a reused session.
+The change itself has teeth: re-submitting the current password is refused
+(`400`, the flag stays set), and wrong `current_password` attempts count
+toward the same lockout as login (`423` while locked). **[V]**
 
 ## 6. Connectors and sync
 
@@ -328,7 +331,8 @@ temporary password cannot keep working through scripts or a reused session. **[V
 validates it live before saving. `DELETE /api/sources/{id}/connector` clears
 config, secret, and schedule in one audited step (`source_connector_cleared`)
 and is the only way to detach a connector — a source must be detached before
-its type can change. **[V]**
+its type can change. It is not a cancel: a sync run that already claimed the
+source finishes with the config it loaded; only the next run is prevented. **[V]**
 
 Sync workers run inside app replicas (never a separate writer) on
 `IAG_CONNECTOR_POLL_SECONDS`; stuck runs are reclaimed after
@@ -370,7 +374,7 @@ curl -fsS -b jar.txt http://localhost:8090/api/audit/verify
 ```bash
 cd backend && uv sync
 IAG_ENV=test IAG_SECRET_KEY=test-secret-key-0123456789abcdef0123456789abcdef \
-  uv run pytest tests/ -q        # 309 tests, SQLite, no Docker needed [V]
+  uv run pytest tests/ -q        # 321 tests, SQLite, no Docker needed [V]
 ```
 
 ### 8.3 Fault-tolerance smoke
@@ -502,7 +506,7 @@ host, seeded with a synthetic 30-identity / 3-source / 40-account dataset.
 
 | Check | Result |
 | --- | --- |
-| Backend suite (pytest, SQLite) | **309/309 passed** (290 prior + 19 regression tests) |
+| Backend suite (pytest, SQLite) | **321/321 passed** (290 prior + 31 regression tests) |
 | Stack boot | `iag-db` healthy → migrate exited → 3× app healthy → nginx 8090 |
 | Health | `{"status":"ok","service":"iag-api","version":"0.3.0"}` |
 | Audit chain | `{"valid":true,"entries":121}` after a full campaign workflow |
@@ -512,6 +516,7 @@ host, seeded with a synthetic 30-identity / 3-source / 40-account dataset.
 | Review decisions | revoke-without-comment → 400; revoke + bulk approve → 23/40 decided |
 | Authorization matrix | API key read 200 · write 403 · keys-manage-keys 403 · revoked 401 · anonymous 401 |
 | Must-change gate | 403 on every non-auth route until the password is changed |
+| Password-change rules | same password → 400 with the flag intact; five wrong `current_password` → 423 |
 | Connector lifecycle | retype while configured → 409; `DELETE …/connector` → retype 200; cleared source reports `configured: false` |
 | UI walkthrough (real browser) | all 15 routes render with zero console errors and zero failed API calls |
 | RBAC in the UI | reviewer sees Dashboard + Reviews only; forbidden routes render a bare 403 with no nav shell |
@@ -533,6 +538,10 @@ Fixes contributed during validation:
   always stores a non-empty JSON string (even `{}`), which the guard read as
   "configured". `DELETE /api/sources/{id}/connector` now exists, and the guard
   tests parsed emptiness instead of string truthiness.
+- **A forced password change could be satisfied with the same password.**
+  `change-password` never compared new against current, so the temporary
+  password could be made permanent; wrong `current_password` guesses also
+  did not count toward lockout. Both fixed.
 
 ## 11. Where to read more
 

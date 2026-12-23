@@ -32,6 +32,23 @@ All notable changes to IAG are documented here. Format follows
   the same request. Absent-vs-null is now decided on `model_fields_set` for
   `description` and `owner_employee_id`: absent keeps the stored value, `null`
   or blank clears it.
+- **`change-password` accepted the current password as the new one.** A
+  must-change user could re-submit the temporary password and clear the flag
+  without changing anything, defeating the gate. Now 400 ("New password must
+  differ from the current password").
+- **`change-password` failures did not count toward lockout.** With the gate
+  in place this was the one thing a hijacked must-change session could do,
+  and a wrong `current_password` returned 400 without touching the login
+  counter — an unlimited password oracle. Failures now increment the same
+  counter; the endpoint answers 423 while locked, like login.
+- **`put_connector` and `trigger_sync` still read the raw config blob.** A
+  malformed blob 500'd the next connector PUT, a stored `"{}"` let
+  `trigger_sync` enqueue a run the UI showed as not configured, and an
+  explicit JSON `null` survived the merge filter as a configured key. All
+  three now use the parsed-emptiness rule; `null` clears like a blank.
+- **The owner audit mixed identifiers.** `changes.owner_employee_id` recorded
+  the identity PK on `from` and the employee id on `to`. Both sides are
+  employee ids now.
 
 ### Added
 
@@ -51,14 +68,22 @@ All notable changes to IAG are documented here. Format follows
 - **`DELETE /api/sources/{id}/connector`** — clears connector config, secret
   and schedule in one audited step (`source_connector_cleared`); answers
   `{"cleared": false}` when there was nothing to clear. This is the action the
-  retype guard's 409 was always pointing at.
+  retype guard's 409 was always pointing at. Its audit entry records what was
+  dropped (`had_secret`, `interval_minutes`). It is **not a cancel**: a run
+  that already claimed the source finishes with the config it loaded.
+- **`PUT /api/sources/{id}` echoes `description` and `source_type`** in the
+  response, so a client need not GET to confirm what it just set.
+- **The must-change allow-list is `root_path`-safe.** It compared the raw URL
+  path; routing matches on the root_path-stripped path, so under a prefixed
+  deployment the user would have been locked out of `/api/auth/me` itself.
 
 ### Docs
 
 - Admin guide: document source editing, owner visibility, upload supersede
   semantics, server-side password-change enforcement, and the connector
-  lifecycle (merge-on-PUT, DELETE to detach); test count 290 → 309; new
-  Appendix B with validation evidence (2026-12-22).
+  lifecycle (merge-on-PUT, DELETE to detach), and the password-change rules
+  (same password rejected, failures count toward lockout); test count
+  290 → 321; new Appendix B with validation evidence (2026-12-22).
 
 ## [0.3.1] - 2026-08-29
 ### Added

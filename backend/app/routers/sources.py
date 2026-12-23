@@ -26,8 +26,9 @@ class SourceIn(BaseModel):
     owner_employee_id: str | None = None
 class SourceUpdate(BaseModel):
     """Partial update: keys that are ABSENT keep their stored value, so a
-    partial PUT cannot silently wipe fields. Blank clears where blank is
-    meaningful (description, owner)."""
+    partial PUT cannot silently wipe fields. An explicit null or blank
+    clears where clearing is meaningful (description, owner); the boolean
+    is_active has no "cleared" state, so an explicit null is a no-op."""
     name: str | None = Field(default=None, min_length=1, max_length=255)
     source_type: str | None = None
     description: str | None = None
@@ -198,10 +199,17 @@ async def update_source(source_id: int, body: SourceUpdate, db: DbSession, user:
 
     if "owner_employee_id" in body.model_fields_set:
         wanted = (body.owner_employee_id or "").strip()
+        # Audit in employee ids on BOTH sides. Recording the identity PK on
+        # one side and the employee id on the other makes the audit-of-record
+        # read as a change even when the owner did not change.
+        old_employee_id = None
+        if s.owner_identity_id is not None:
+            old_ident = await db.get(Identity, s.owner_identity_id)
+            old_employee_id = old_ident.employee_id if old_ident else None
         if not wanted:
             # explicit null or blank clears the owner
             if s.owner_identity_id is not None:
-                changes["owner_employee_id"] = {"from": s.owner_identity_id, "to": None}
+                changes["owner_employee_id"] = {"from": old_employee_id, "to": None}
                 s.owner_identity_id = None
         else:
             owner = (await db.execute(
@@ -211,7 +219,7 @@ async def update_source(source_id: int, body: SourceUpdate, db: DbSession, user:
             if owner is None:
                 raise HTTPException(400, "Unknown owner")
             if owner.id != s.owner_identity_id:
-                changes["owner_employee_id"] = {"from": s.owner_identity_id, "to": wanted}
+                changes["owner_employee_id"] = {"from": old_employee_id, "to": wanted}
                 s.owner_identity_id = owner.id
 
     if changes:
@@ -219,7 +227,11 @@ async def update_source(source_id: int, body: SourceUpdate, db: DbSession, user:
                            action="source_updated", entity_type="data_source", entity_id=source_id,
                            details={"changes": changes})
         await db.commit()
+    # Echo the fields this endpoint can change, so a client need not GET to
+    # confirm what it just set.
     return {"id": s.id, "name": s.name, "is_active": s.is_active,
+            "source_type": s.source_type.value if s.source_type else None,
+            "description": s.description,
             "owner_identity_id": s.owner_identity_id,
             "changed": sorted(changes.keys())}
 
@@ -430,9 +442,12 @@ async def put_connector(
     the stored config: keys absent from the request keep their stored
     values, keys present-but-blank are cleared — so a partial PUT can
     no longer silently wipe fields (blank-string vs missing-key is the
-    whole contract). Adapter validate() runs synchronously (timeout-
-    bounded) BEFORE saving — misconfig dies here, not at 03:00 in the
-    worker (validate_smtp philosophy)."""
+    whole contract; an explicit JSON null clears like a blank). An empty
+    `secret` keeps the stored secret, since a blank cannot be told apart
+    from "unset" on a write-only value — DELETE /connector drops it.
+    Adapter validate() runs synchronously (timeout-bounded) BEFORE saving
+    — misconfig dies here, not at 03:00 in the worker (validate_smtp
+    philosophy)."""
     s = await db.get(DataSource, source_id)
     if s is None:
         raise HTTPException(404, "Source not found")
@@ -442,8 +457,11 @@ async def put_connector(
         adapter = get_adapter(s.source_type.value)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    stored_config: dict = json.loads(s.connector_config) if s.connector_config else {}
-    config = {k: v for k, v in {**stored_config, **body.config}.items() if v != ""}
+    # Same emptiness rule as everywhere else: a malformed or non-dict blob
+    # must not 500 here, and it must not be merged as if it were config.
+    stored_config = _stored_config(s)
+    config = {k: v for k, v in {**stored_config, **body.config}.items()
+              if v is not None and v != ""}
     secret = body.secret or s.connector_secret or ""
     try:
         await asyncio.wait_for(
@@ -491,13 +509,19 @@ async def delete_connector(source_id: int, db: DbSession, user: CertAdminUser):
         raise HTTPException(400, f"Source type {s.source_type.value} does not support connectors")
     if not _stored_config(s) and not s.connector_secret and s.sync_interval_minutes is None:
         return {"ok": True, "cleared": False}
+    # Record what was actually dropped, like the round-1 owner fix.
+    cleared = {"type": s.source_type.value,
+               "had_secret": bool(s.connector_secret),
+               "interval_minutes": s.sync_interval_minutes}
+    # Not a cancel: a run that already claimed this source finishes with the
+    # config it loaded into memory. Only the NEXT claim is prevented.
     s.connector_config = None
     s.connector_secret = None
     s.sync_interval_minutes = None
     s.next_sync_at = None
     await append_audit(db, actor_id=user.id, actor_username=user.identity.username or "",
                        action="source_connector_cleared", entity_type="data_source",
-                       entity_id=source_id, details={"type": s.source_type.value})
+                       entity_id=source_id, details=cleared)
     await db.commit()
     return {"ok": True, "cleared": True}
 
@@ -513,7 +537,10 @@ async def trigger_sync(source_id: int, db: DbSession, user: CertAdminUser):
         get_adapter(s.source_type.value)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    if not s.connector_config:
+    # `_stored_config`, not raw truthiness: a stored "{}" is truthy but is
+    # not a configuration, and would otherwise enqueue a run the UI shows
+    # as "not configured".
+    if not _stored_config(s):
         raise HTTPException(400, "Source has no connector config; set it first")
     run = await enqueue_manual(db, source_id)
     if run is None:

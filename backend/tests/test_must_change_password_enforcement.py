@@ -54,3 +54,65 @@ def test_changing_password_lifts_the_gate(admin_client, client):
 def test_admin_session_is_not_gated(admin_client):
     """The bootstrap admin is not a must-change account; sanity guard."""
     assert admin_client.get("/api/dashboard").status_code == 200
+
+
+def test_same_password_does_not_lift_the_gate(admin_client, client):
+    """Re-submitting the temporary password must not count as a change."""
+    username, password = _admin_and_temp_user(admin_client)
+    client.post("/api/auth/login", json={"username": username, "password": password})
+
+    r = client.post("/api/auth/change-password", json={
+        "current_password": password, "new_password": password})
+
+    assert r.status_code == 400, r.text
+    assert "differ" in r.json()["detail"]
+    assert client.get("/api/auth/me").json()["must_change_password"] is True
+    assert client.get("/api/sources").status_code == 403
+
+    ok = client.post("/api/auth/change-password", json={
+        "current_password": password, "new_password": "BrandNewPass!2026"})
+    assert ok.status_code == 200, ok.text
+    assert client.get("/api/auth/me").json()["must_change_password"] is False
+
+
+def test_write_requests_are_gated_too(admin_client, client):
+    username, password = _admin_and_temp_user(admin_client)
+    client.post("/api/auth/login", json={"username": username, "password": password})
+
+    r = client.post("/api/sources", json={"name": "Nope", "source_type": "csv"})
+
+    assert r.status_code == 403, r.text
+    # logout stays reachable so the user is never trapped in the session
+    assert client.post("/api/auth/logout").status_code == 200
+
+
+def test_change_password_failures_count_toward_lockout(admin_client, client):
+    """Otherwise the endpoint is an unlimited oracle for the current password."""
+    username, password = _admin_and_temp_user(admin_client)
+    client.post("/api/auth/login", json={"username": username, "password": password})
+
+    for _ in range(5):
+        r = client.post("/api/auth/change-password", json={
+            "current_password": "wrong-guess", "new_password": "BrandNewPass!2026"})
+        assert r.status_code == 400, r.text
+
+    # The right password no longer helps until the lockout expires.
+    r = client.post("/api/auth/change-password", json={
+        "current_password": password, "new_password": "BrandNewPass!2026"})
+    assert r.status_code == 423, r.text
+
+
+def test_route_path_strips_root_path():
+    """The allow-list must match the path routing sees, not the raw one."""
+    from starlette.requests import Request  # noqa: PLC0415
+
+    from app.routers.deps import _route_path  # noqa: PLC0415
+
+    def _req(path, root=""):
+        return Request({"type": "http", "path": path, "root_path": root, "method": "GET",
+                        "headers": [], "query_string": b""})
+
+    assert _route_path(_req("/api/auth/me")) == "/api/auth/me"
+    assert _route_path(_req("/api/auth/me", "/iag")) == "/api/auth/me"       # proxy strips
+    assert _route_path(_req("/iag/api/auth/me", "/iag")) == "/api/auth/me"   # proxy keeps
+    assert _route_path(_req("/iag/api/sources", "/iag")) == "/api/sources"   # still gated

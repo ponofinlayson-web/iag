@@ -8,6 +8,37 @@ All notable changes to IAG are documented here. Format follows
 
 ### Fixed
 
+- **`PUT /api/identities/{id}` silently reactivated a deactivated person.**
+  `is_active` defaulted to `true`, so a replace-all body that omitted it -
+  the natural "change the department" call - flipped the person back to
+  active. `is_active` is now optional with "absent keeps the current
+  status"; only an explicit `true` reactivates.
+- **A re-enabled login revived old sessions.** Session cookies are stateless,
+  so a cookie issued before a deactivation became valid again the moment the
+  login was re-enabled (found by the browser-level test). Logins now carry a
+  `session_version` (migration `0010`) that deactivation bumps and the cookie
+  embeds; a stale cookie is refused for good and the person signs in again.
+- **The deactivation cascade was PUT-only.** SCIM `active: false` / DELETE
+  and PATCH left the login active (access was still refused, but the Users
+  tab showed a live login and no audit row existed). Every path now runs one
+  shared cascade (`app/core/deactivation.py`).
+- **CSV import: a duplicate username/e-mail was an IntegrityError 500 and a
+  manager cycle could be planted.** Each offending row is now reported on
+  its own line (`errors[]`) and skipped; the rest of the file imports.
+- **`PUT /api/identities/{id}` accepted a blank or padded employee ID** (the
+  canonical join key), and a rename onto a taken key was checked against the
+  raw value. The ID is stripped, blank is 400, and the clash check uses the
+  cleaned value.
+- **A duplicate that slips past the pre-checks** (two requests in flight)
+  now answers 409 from the UNIQUE constraint instead of a 500 - on
+  `POST /api/identities`, `POST /api/users` and the CSV import.
+- **Identities and Users screens:** the manager guard never fired (a stale
+  closure reset the typed text on select); errors raised inside the Users
+  tab's dialogs rendered behind them (now inside the dialog, cleared on
+  Cancel); the Status select offered *Inactive* for your own identity; the
+  delete dialog focused *Delete* (now *Cancel*); the Edit form joined the
+  manager client-side, which could not resolve a manager past the first
+  page (responses now carry `manager_employee_id`).
 - **CSV snapshot upload returned HTTP 500 on any realistic directory extract.**
   New `Account` rows were queued without a flush, so a second CSV row for the
   same `account_value` still passed the existence check and the queued INSERT
@@ -73,6 +104,14 @@ All notable changes to IAG are documented here. Format follows
 
 ### Added
 
+- **`identity_updated` records what changed:** a `changes` object with
+  before/after per field (the manager by employee ID), so a renamed login
+  name or a new manager can be reconstructed from the audit trail.
+- **`manager_employee_id` on every identity response** (resolved
+  server-side), so a client round-trips a `PUT` without joining the manager.
+- **E-mail shape validation** for hand-entered identities (`POST`/`PUT
+  /api/identities`, `POST /api/users` with `identity`): 400 for anything not
+  shaped like `local@domain.tld`. Imports (CSV, SCIM) are not policed.
 - **Local identity management** (REQUIREMENTS 4, "Identities: create, edit,
   delete"): the Identities tab has `Add identity`, `Edit` (manager by
   typeahead, pre-selected on edit), `Deactivate` / `Reactivate`, and `Delete`
@@ -139,6 +178,11 @@ All notable changes to IAG are documented here. Format follows
 
 ### Docs
 
+- Admin guide 4.2 / 4.10 / 7: "off means off" across every path (Identities,
+  API, SCIM), status is never changed by omission on `PUT`, who can act on
+  whom (`certification_admin` exposure; keep two system admins), a re-enabled
+  login needs a fresh sign-in, the audit `changes` diff, the CSV import row
+  report; 8.2 test count 324 -> 357. MDX mirrors regenerated in sync.
 - Admin guide: document source editing, owner visibility, upload supersede
   semantics, server-side password-change enforcement, and the connector
   lifecycle (merge-on-PUT, DELETE to detach), and the password-change rules

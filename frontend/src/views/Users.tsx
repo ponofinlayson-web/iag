@@ -272,7 +272,11 @@ export default function Users() {
 
   return (
     <div>
-      {error && <p className="error-text">{error}</p>}
+      {/* Page-level only when no modal is open: every modal renders the
+          error where the user is looking (review PASS H B2). */}
+      {error && !adding && !roleTarget && !resetTarget && !reveal && (
+        <p className="error-text">{error}</p>
+      )}
       <Card title="Users">
         <p className="muted">
           Login accounts are backed by identities. Users are never deleted — deactivate instead, so
@@ -307,7 +311,13 @@ export default function Users() {
       </Card>
 
       {adding && (
-        <Modal title="Add user" onClose={() => setAdding(false)}>
+        <Modal
+          title="Add user"
+          onClose={() => {
+            setAdding(false);
+            setError("");
+          }}
+        >
           <div className="form-grid">
             <label style={{ gridColumn: "1 / -1" }}>
               Person
@@ -340,7 +350,6 @@ export default function Users() {
                     value={person.employee_id}
                     onChange={(e) => setPerson({ ...person, employee_id: e.target.value })}
                     placeholder="E-0123"
-                    autoFocus
                   />
                 </label>
                 <label>
@@ -416,11 +425,20 @@ export default function Users() {
             </p>
           )}
           <p className="muted">The user must change this password at first login.</p>
+          {/* Errors where the user is looking: a 409 rendered only at the top
+              of the page is easy to miss behind an open modal. */}
+          {error && <p className="error-text">{error}</p>}
           <div className="actions">
             <button disabled={!personOk() || newPassword.length < 8 || busy} onClick={createUser}>
               {busy ? "Creating…" : "Create user"}
             </button>
-            <button className="secondary" onClick={() => setAdding(false)}>
+            <button
+              className="secondary"
+              onClick={() => {
+                setAdding(false);
+                setError("");
+              }}
+            >
               Cancel
             </button>
           </div>
@@ -428,7 +446,14 @@ export default function Users() {
       )}
 
       {roleTarget && (
-        <Modal title={`Change role - ${roleTarget.username ?? ""}`} onClose={() => setRoleTarget(null)}>
+        <Modal
+          title={`Change role - ${roleTarget.username ?? ""}`}
+          onClose={() => {
+            setRoleTarget(null);
+            setError("");
+          }}
+        >
+          {error && <p className="error-text">{error}</p>}
           <div className="form-grid">
             <label>
               New role
@@ -444,7 +469,13 @@ export default function Users() {
           <p className="muted">Applies on the user next request - no re-login needed.</p>
           <div className="actions">
             <button onClick={submitRole}>Save role</button>
-            <button className="secondary" onClick={() => setRoleTarget(null)}>
+            <button
+              className="secondary"
+              onClick={() => {
+                setRoleTarget(null);
+                setError("");
+              }}
+            >
               Cancel
             </button>
           </div>
@@ -452,7 +483,14 @@ export default function Users() {
       )}
 
       {resetTarget && (
-        <Modal title={`Reset password - ${resetTarget.username ?? ""}`} onClose={() => setResetTarget(null)}>
+        <Modal
+          title={`Reset password - ${resetTarget.username ?? ""}`}
+          onClose={() => {
+            setResetTarget(null);
+            setError("");
+          }}
+        >
+          {error && <p className="error-text">{error}</p>}
           <div className="form-grid">
             <label>
               New password (min 8)
@@ -477,7 +515,13 @@ export default function Users() {
             <button disabled={resetPassword.length < 8} onClick={submitReset}>
               Reset password
             </button>
-            <button className="secondary" onClick={() => setResetTarget(null)}>
+            <button
+              className="secondary"
+              onClick={() => {
+                setResetTarget(null);
+                setError("");
+              }}
+            >
               Cancel
             </button>
           </div>

@@ -20,6 +20,23 @@ const EMPTY_FORM: IdentityInput = {
   is_active: true,
 };
 
+/** PUT replaces the whole record: start from what is stored. The manager
+ *  arrives already resolved as an employee_id (the key the API speaks), so
+ *  no client-side join can lose it. */
+function rowToInput(it: Identity): IdentityInput {
+  return {
+    employee_id: it.employee_id,
+    username: it.username,
+    email: it.email,
+    first_name: it.first_name,
+    last_name: it.last_name,
+    department: it.department,
+    job_title: it.job_title,
+    manager_employee_id: it.manager_employee_id,
+    is_active: it.is_active,
+  };
+}
+
 /** Blank means "not set" (the CSV import rule): "" never reaches a UNIQUE column. */
 function toInput(f: IdentityInput): IdentityInput {
   const s = (v: string | null | undefined) => (v ?? "").trim() || null;
@@ -88,13 +105,6 @@ export default function Identities() {
 
   useEffect(load, []);
 
-  /** The stored manager as an employee_id (the key the API speaks).
-   *  undefined = the manager row is not loaded: never save over that. */
-  function managerEmployeeId(it: Identity): string | null | undefined {
-    if (it.manager_id === null) return null;
-    return rows?.find((r) => r.id === it.manager_id)?.employee_id;
-  }
-
   function lookupIdentities(q: string): Promise<TypeaheadItem[]> {
     return api.identities
       .list({ q, page_size: 8 })
@@ -110,27 +120,25 @@ export default function Identities() {
   }
 
   function openEdit(it: Identity) {
-    const mgrEmployeeId = managerEmployeeId(it);
-    if (mgrEmployeeId === undefined) {
-      setError("Manager could not be resolved - reload the page and try again.");
-      return;
-    }
     setError("");
+    setForm(rowToInput(it));
+    // Label the pre-selected manager with the person's name when that row
+    // is loaded; the employee id alone is a fine fallback.
     const mgrRow = it.manager_id === null ? undefined : rows?.find((r) => r.id === it.manager_id);
-    setForm({
-      employee_id: it.employee_id,
-      username: it.username,
-      email: it.email,
-      first_name: it.first_name,
-      last_name: it.last_name,
-      department: it.department,
-      job_title: it.job_title,
-      manager_employee_id: mgrEmployeeId,
-      is_active: it.is_active,
-    });
-    setManager(mgrRow ? toManagerItem(mgrRow) : null);
+    setManager(
+      it.manager_employee_id
+        ? mgrRow
+          ? toManagerItem(mgrRow)
+          : { id: it.manager_id ?? 0, label: it.manager_employee_id, value: it.manager_employee_id }
+        : null,
+    );
     setManagerText("");
     setEditing(it);
+  }
+
+  function closeEdit() {
+    setEditing(null);
+    setError("");
   }
 
   function set<K extends keyof IdentityInput>(key: K, value: IdentityInput[K]) {
@@ -162,25 +170,10 @@ export default function Identities() {
   }
 
   function toggleActive(it: Identity) {
-    const mgrEmployeeId = managerEmployeeId(it);
-    if (mgrEmployeeId === undefined) {
-      setError("Manager could not be resolved - reload the page and try again.");
-      return;
-    }
     setError("");
     setNotice("");
     api.identities
-      .update(it.id, {
-        employee_id: it.employee_id,
-        username: it.username,
-        email: it.email,
-        first_name: it.first_name,
-        last_name: it.last_name,
-        department: it.department,
-        job_title: it.job_title,
-        manager_employee_id: mgrEmployeeId,
-        is_active: !it.is_active,
-      })
+      .update(it.id, { ...rowToInput(it), is_active: !it.is_active })
       .then(() => {
         setNotice(
           it.is_active
@@ -233,11 +226,9 @@ export default function Identities() {
     {
       key: "manager",
       label: "Manager",
-      value: (it) => managerEmployeeId(it) ?? "",
-      render: (it) => {
-        const m = it.manager_id === null ? undefined : rows?.find((r) => r.id === it.manager_id);
-        return m ? <span>{m.employee_id}</span> : <span className="muted">—</span>;
-      },
+      value: (it) => it.manager_employee_id ?? "",
+      render: (it) =>
+        it.manager_employee_id ? <span>{it.manager_employee_id}</span> : <span className="muted">—</span>,
     },
     {
       key: "is_active",
@@ -292,9 +283,13 @@ export default function Identities() {
     },
   ];
 
+  // Self-guards mirrored client-side (the API refuses too): the Status
+  // select must not offer "Inactive" for the admin's own identity.
+  const editingMine = typeof editing !== "string" && editing !== null && mine(editing);
+
   return (
     <div>
-      {error && !editing && !deleteTarget && <p className="error-text">{error}</p>}
+      {error && !editing && !deleteTarget && rows !== null && <p className="error-text">{error}</p>}
       {notice && <p className="ok-text">{notice}</p>}
       <Card title={`Identities (${total})`}>
         <p className="muted">
@@ -309,7 +304,11 @@ export default function Identities() {
           <a href={api.identities.exportUrl()}>Export CSV</a>
         </div>
         {!rows ? (
-          <p className="muted">Loading.</p>
+          error ? (
+            <p className="error-text">Identities could not be loaded. {error}</p>
+          ) : (
+            <p className="muted">Loading.</p>
+          )
         ) : rows.length === 0 ? (
           <Empty>No identities yet. Add one, upload a snapshot or run a sync to populate.</Empty>
         ) : (
@@ -326,7 +325,7 @@ export default function Identities() {
       {editing && (
         <Modal
           title={typeof editing === "string" ? "Add identity" : `Edit - ${editing.employee_id}`}
-          onClose={() => setEditing(null)}
+          onClose={closeEdit}
         >
           {error && <p className="error-text">{error}</p>}
           <div className="form-grid">
@@ -336,7 +335,6 @@ export default function Identities() {
                 value={form.employee_id}
                 onChange={(e) => set("employee_id", e.target.value)}
                 placeholder="E-0123"
-                autoFocus
               />
             </label>
             <label>
@@ -381,8 +379,12 @@ export default function Identities() {
                 initial={manager ?? undefined}
                 placeholder="Search name, username or employee ID"
                 onSelect={(item) => {
+                  // Picking clears the typed query. A deselect (the user
+                  // typed text) must LEAVE managerText alone - resetting it
+                  // here from a stale closure made the unresolved-guard
+                  // below unreachable (found by the browser test).
+                  if (item) setManagerText("");
                   setManager(item);
-                  setManagerText(item ? "" : managerText);
                   set("manager_employee_id", item?.value ?? null);
                 }}
                 onTextChange={setManagerText}
@@ -401,7 +403,9 @@ export default function Identities() {
                   onChange={(e) => set("is_active", e.target.value === "active")}
                 >
                   <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
+                  <option value="inactive" disabled={editingMine}>
+                    Inactive{editingMine ? " - not for your own identity" : ""}
+                  </option>
                 </select>
               </label>
             )}
@@ -417,7 +421,7 @@ export default function Identities() {
             <button disabled={!canSave} onClick={save}>
               {busy ? "Saving…" : typeof editing === "string" ? "Add identity" : "Save"}
             </button>
-            <button className="secondary" onClick={() => setEditing(null)}>
+            <button className="secondary" onClick={closeEdit}>
               Cancel
             </button>
           </div>
@@ -425,7 +429,11 @@ export default function Identities() {
       )}
 
       {deleteTarget && (
-        <Modal title={`Delete ${deleteTarget.employee_id}?`} onClose={() => setDeleteTarget(null)}>
+        <Modal
+          title={`Delete ${deleteTarget.employee_id}?`}
+          onClose={() => setDeleteTarget(null)}
+          initialFocus="last"
+        >
           <p>
             Permanently removes <strong>{fullName(deleteTarget)}</strong> ({deleteTarget.employee_id}).
             Only a person with no login and no linked accounts can be deleted - otherwise deactivate
@@ -436,7 +444,7 @@ export default function Identities() {
             <button disabled={deleteBusy} onClick={remove}>
               {deleteBusy ? "Deleting…" : "Delete"}
             </button>
-            {/deactivate/i.test(deleteError) && (
+            {/deactivate it instead/i.test(deleteError) && (
               <button className="secondary" onClick={deactivateInstead}>
                 Deactivate instead
               </button>

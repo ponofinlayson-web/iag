@@ -1,4 +1,7 @@
 """Feature 7 D1: users router — CRUD surface, guards, audit, auth effects."""
+from fastapi.testclient import TestClient
+
+from app.main import app
 from tests.conftest import ADMIN_PASSWORD, ADMIN_USERNAME
 
 NEW_PW = "newpass12345"
@@ -219,9 +222,11 @@ def test_create_user_with_new_identity_in_one_transaction(admin_client):
     assert u["username"] == "newbie" and u["must_change_password"] is True
     ident = admin_client.get(f"/api/identities/{u['identity_id']}").json()
     assert ident["employee_id"] == "E-NEW" and ident["source"] == "manual"
-    for action in ("identity_created", "user_created"):
+    # each action's entity is its own row: the person for identity_created,
+    # the login (not its person) for user_created (review PASS G S5)
+    for action, entity_id in (("identity_created", u["identity_id"]), ("user_created", u["id"])):
         items = admin_client.get("/api/audit", params={"action": action}).json()["items"]
-        assert any(i["entity_id"] == u["identity_id"] for i in items), action
+        assert any(i["entity_id"] == entity_id for i in items), action
     assert admin_client.get("/api/audit/verify").json()["valid"] is True
     # the new person can sign in with the admin-set password
     assert _login_as(admin_client, "newbie", NEW_PW).status_code == 200
@@ -283,3 +288,24 @@ def test_create_user_refuses_an_inactive_person(admin_client):
     assert len(admin_client.get("/api/users").json()["items"]) == before
     gone = admin_client.get("/api/identities", params={"q": "E-OFF2", "include_inactive": "true"}).json()
     assert gone["total"] == 0
+
+
+def test_reenabled_login_does_not_revive_old_sessions(admin_client):
+    """The Users-tab path, same rule as the Identities tab: deactivation
+    kills sessions for good, so when the login is later re-enabled a
+    cookie issued before the deactivation stays dead and the person signs
+    in again (session_version, core/deactivation.py)."""
+    ident = _identity(admin_client, employee_id="E-REV", username="revive")
+    u = _make_user(admin_client, ident, password=NEW_PW)
+    with TestClient(app) as mine:
+        _login_as(mine, "revive", NEW_PW)
+        assert mine.post("/api/auth/change-password", json={
+            "current_password": NEW_PW, "new_password": "freshpass123"}).status_code == 200
+        assert mine.get("/api/auth/me").status_code == 200
+        assert admin_client.put(f"/api/users/{u['id']}/status", json={"is_active": False}).status_code == 200
+        assert mine.get("/api/auth/me").status_code == 401  # dead at once
+        assert admin_client.put(f"/api/users/{u['id']}/status", json={"is_active": True}).status_code == 200
+        assert mine.get("/api/auth/me").status_code == 401  # and it stays dead
+        assert _login_as(mine, "revive", "freshpass123").status_code == 200  # a fresh sign-in works
+        assert mine.get("/api/auth/me").status_code == 200
+    assert admin_client.get("/api/audit/verify").json()["valid"] is True

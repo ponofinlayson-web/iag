@@ -3,7 +3,9 @@
 Every state change is audit-chained in the same transaction. No DELETE:
 deactivation preserves audit referential integrity instead. Guards read
 the DB row each request (deps.get_current_user), so role/status/unlock
-changes apply on the caller's next request with no token versioning.
+changes apply on the caller's next request. Deactivating a login also
+bumps its session_version (core/deactivation.py): a cookie issued before
+the deactivation stays dead after the login is re-enabled.
 """
 from __future__ import annotations
 
@@ -12,12 +14,13 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select
 from app.core.audit_service import append_audit
+from app.core.deactivation import revoke_sessions
 from app.core.security import hash_password
 from app.models.audit import AuditEntry
 from app.models.identity import Identity, utcnow
 from app.models.user import Role, User
 from app.routers.deps import AdminUser, DbSession
-from app.routers.identities import IdentityIn, _insert_identity
+from app.routers.identities import IdentityIn, _flush_or_409, _insert_identity
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -121,7 +124,7 @@ async def create_user(body: UserCreate, db: DbSession, user: AdminUser):
         # by it), so a new person without one could never sign in.
         if not (body.identity.username or "").strip():
             raise HTTPException(400, "identity.username is required - it is the login name")
-        if not body.identity.is_active:
+        if body.identity.is_active is False:
             raise HTTPException(400, "A new person must be active - deactivate afterwards if needed")
         ident = await _insert_identity(db, body.identity, user)
         body.identity_id = ident.id
@@ -145,7 +148,10 @@ async def create_user(body: UserCreate, db: DbSession, user: AdminUser):
         must_change_password=True,
     )
     db.add(u)
-    await db.flush()
+    # users.identity_id is UNIQUE: two admins provisioning the same person
+    # at once must get a 409, never a 500 (the `taken` count above is the
+    # friendly pre-check; this is the race fallback).
+    await _flush_or_409(db, "Identity already has a login account")
     await append_audit(
         db,
         actor_id=user.id,
@@ -184,6 +190,8 @@ async def change_status(user_id: int, body: StatusChange, db: DbSession, user: A
     u = await _get_or_404(db, user_id)
     if user_id == user.id and not body.is_active:
         raise HTTPException(400, "Cannot deactivate your own account")
+    if body.is_active is False and u.is_active:
+        revoke_sessions(u)  # a later re-enable must not resurrect older cookies
     u.is_active = body.is_active
     await append_audit(
         db,

@@ -56,6 +56,7 @@ async def login(body: LoginRequest, response: Response, db: DbSession):
         user.identity.username,
         user.role.value,
         _settings.session_expire_minutes,
+        version=user.session_version or 0,
     )
     await append_audit(
         db,

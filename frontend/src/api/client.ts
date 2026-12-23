@@ -30,6 +30,8 @@ export interface Identity {
   department: string | null;
   job_title: string | null;
   manager_id: number | null;
+  /** Resolved server-side: the manager's employee_id (what PUT takes). */
+  manager_employee_id: string | null;
   is_active: boolean;
   source: string | null;
 }

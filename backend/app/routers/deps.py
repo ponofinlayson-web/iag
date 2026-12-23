@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import apikeys as keyfns
-from app.core.security import verify_session_token
+from app.core.security import session_version_of, verify_session_token
 from app.core.settings import Settings
 from app.db import get_db
 from app.models.apikey import ApiKey
@@ -75,6 +75,10 @@ async def get_current_user(
         # A deactivated person loses access on the next request, whichever
         # path deactivated them (Identities tab, SCIM, API) - even when a
         # login row was left active.
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
+    if session_version_of(payload) != (user.session_version or 0):
+        # Issued before the login was deactivated. Re-enabling the login
+        # does not bring this cookie back: sign in again.
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
     if user.must_change_password:
         # An admin-set password is a temporary credential. The SPA gates on

@@ -139,8 +139,11 @@ privileged · 8 active campaigns · 31 pending reviews** **[V]**.
 
 The people directory: employee IDs, usernames, e-mail, department, manager,
 active flag. CSV import upserts by employee ID; CSV export streams. A
-manager-cycle guard rejects circular reporting lines. `system_admin` and
-`certification_admin` can write here; every other role reads.
+manager-cycle guard rejects circular reporting lines. A CSV row whose
+username or e-mail clashes, or whose manager would close a cycle, is
+reported on its own line and skipped - the rest of the file imports.
+`system_admin` and `certification_admin` can write here; every other role
+reads.
 
 - **Add identity** creates a person locally. Employee ID is required;
   username is the login name; username and e-mail must be unique. Local
@@ -148,13 +151,34 @@ manager-cycle guard rejects circular reporting lines. `system_admin` and
   or a CSV import are listed alongside them (Source column).
 - **Edit** changes any field. The manager is picked by typeahead (people
   cannot be their own manager); a typed-but-unpicked name blocks saving
-  instead of silently clearing the stored manager.
+  instead of silently clearing the stored manager. The employee ID can be
+  renamed (it must stay unique). Every save is audited with a
+  field-by-field before/after diff (`identity_updated`, `changes`), so a
+  renamed login name or a new manager can be reconstructed from the trail.
+  **[V]**
 - **Deactivate, don't delete.** Deactivating keeps the record and the audit
   trail, disables the person's login (if any) in the same step, and ends
   their live session on the next request. Inactive people stay listed
   (Status column) so they can be reactivated; reactivating does *not*
   re-enable the login - do that in Users. You cannot deactivate or delete
   your own identity.
+- **Off means off, whichever path.** The same cascade runs from the API
+  (`PUT /api/identities/{id}` with `is_active: false`) and from SCIM
+  (`active: false` or DELETE). Each disabled login gets its own
+  `user_status_changed` row (`via: identity_deactivated`), and sessions
+  end for good: re-enabling a login later does not revive a cookie issued
+  before the deactivation - the person signs in again. **[V]**
+- **API note: status is never changed by omission.** `PUT` replaces the
+  fields a body carries, with one exception - a body that omits
+  `is_active` leaves the status as it is, so a script that only moves a
+  department cannot reactivate someone. Only an explicit `is_active: true`
+  does. **[V]**
+- **Who can act on whom.** `certification_admin` manages any person's
+  record - including a `system_admin`'s - and can therefore disable that
+  login. That is a denial-of-service exposure, not an escalation (Users,
+  roles and API keys stay `system_admin`-only). Two `system_admin`
+  identities can deactivate each other, and the last active
+  `system_admin` has no self-service recovery - keep at least two.
 - **Delete is for mistakes only.** A person with a login or linked accounts
   answers 409, and the dialog offers *Deactivate instead*. A person with
   neither is removed and audited (`identity_deleted`).
@@ -284,6 +308,10 @@ writes nothing. A login is never created for an inactive person. The
 initial password is generated, shown once, and must be changed at first
 login.
 
+Deactivating a login here ends its sessions for good: when it is
+re-enabled, a browser still holding an older cookie is sent to the sign-in
+page again rather than picked up where it left off. **[V]**
+
 ![Users](screenshots/11-users.png)
 
 ### 4.11 Reminders (outbox)
@@ -393,7 +421,11 @@ until then; audits record nothing). Point your IdP at
 `/api/scim/v2/Users` with `Authorization: Bearer <token>`. Supported:
 create/list(+filters)/PATCH(incl. `active`)/DELETE per RFC 7644. The IdP's
 `externalId` is the join key — pick a stable one (UPN/employee number), or
-records split. The token shows once; rotation revokes instantly.
+records split. The token shows once; rotation revokes instantly. Turning a
+person off through SCIM (`active: false`, or DELETE) also disables their
+login(s) - one `user_status_changed` row per login, actor `scim` - exactly
+like the Identities tab; turning the person back on does not restore the
+login. **[V]**
 
 **Enforcement rules** — action `enforce` with target `remove_entitlement`
 (entitlement name must match the directory group name) or `disable_account`.
@@ -418,7 +450,7 @@ curl -fsS -b jar.txt http://localhost:8090/api/audit/verify
 ```bash
 cd backend && uv sync
 IAG_ENV=test IAG_SECRET_KEY=test-secret-key-0123456789abcdef0123456789abcdef \
-  uv run pytest tests/ -q        # 324 tests, SQLite, no Docker needed [V]
+  uv run pytest tests/ -q        # 357 tests, SQLite, no Docker needed [V]
 ```
 
 ### 8.3 Fault-tolerance smoke

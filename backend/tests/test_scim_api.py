@@ -357,3 +357,47 @@ def test_chain_valid_after_write_flows(admin_client):
         "Operations": [{"op": "replace", "path": "active", "value": False}]})
     admin_client.delete("/api/scim/v2/Users/E-SCIM-1", headers=AUTH)
     assert _audit_feed_stats(admin_client)["chain_valid"] is True
+
+
+def test_deactivating_a_person_also_reaches_their_logins_whatever_the_path(admin_client):
+    """Whichever path turns a person off, the logins go with them (review
+    PASS G S2): SCIM DELETE and PATCH active=false run the same cascade as
+    the Identities tab - one audited row per login, actor "scim" - while
+    the IdP still gets the plain SCIM answer, and a retry writes nothing
+    new."""
+    import json
+
+    _set_scim(admin_client)
+    _create(admin_client)
+    ident_id = admin_client.get("/api/identities", params={"q": "jdoe"}).json()["items"][0]["id"]
+    login_id = admin_client.post("/api/users", json={
+        "identity_id": ident_id, "role": "reviewer", "password": "passw0rd1"}).json()["id"]
+
+    assert admin_client.delete("/api/scim/v2/Users/E-SCIM-1", headers=AUTH).status_code == 204
+    logins = {u["id"]: u for u in admin_client.get("/api/users").json()["items"]}
+    assert logins[login_id]["is_active"] is False
+    rows = admin_client.get("/api/audit", params={"action": "user_status_changed"}).json()["items"]
+    assert [(i["actor_username"], json.loads(i["details"])) for i in rows if i["entity_id"] == login_id] == [
+        ("scim", {"is_active": False, "via": "identity_deactivated"})]
+    # IdP retry: 204 again, the login is already off - no second login row
+    assert admin_client.delete("/api/scim/v2/Users/E-SCIM-1", headers=AUTH).status_code == 204
+    rows = admin_client.get("/api/audit", params={"action": "user_status_changed"}).json()["items"]
+    assert len([i for i in rows if i["entity_id"] == login_id]) == 1
+
+    _create(admin_client, userName="jroe", externalId="E-SCIM-2",
+            emails=[{"value": "jroe@x.io", "type": "work", "primary": True}])
+    ident2 = admin_client.get("/api/identities", params={"q": "jroe"}).json()["items"][0]["id"]
+    login2 = admin_client.post("/api/users", json={
+        "identity_id": ident2, "role": "reviewer", "password": "passw0rd1"}).json()["id"]
+    r = admin_client.patch("/api/scim/v2/Users/E-SCIM-2", headers=AUTH, json={
+        "Operations": [{"op": "replace", "value": {"active": False}}]})
+    assert r.status_code == 200 and r.json()["active"] is False
+    logins = {u["id"]: u for u in admin_client.get("/api/users").json()["items"]}
+    assert logins[login2]["is_active"] is False
+    # turning the person back on through SCIM does not restore the login
+    r = admin_client.patch("/api/scim/v2/Users/E-SCIM-2", headers=AUTH, json={
+        "Operations": [{"op": "replace", "value": {"active": True}}]})
+    assert r.status_code == 200 and r.json()["active"] is True
+    logins = {u["id"]: u for u in admin_client.get("/api/users").json()["items"]}
+    assert logins[login2]["is_active"] is False
+    assert _audit_feed_stats(admin_client)["chain_valid"] is True

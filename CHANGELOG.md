@@ -56,16 +56,21 @@ All notable changes to IAG are documented here. Format follows
 
 ### Fixed
 
-- Nav links no longer wrap mid-label (`white-space: nowrap`, 13px): the
-  13-link `system_admin` nav renders every link on one line at 1440 and
-  1280. **Known limit, measured:** the full header (brand + 13 links + user
-  box) is wider than 1280 on every font tried, and on Windows (Segoe UI)
-  about 10px wider than 1440 as well; a one-line header needs roughly a
-  1450px viewport. Measured with the built stylesheet in headless Chromium:
-  Linux fonts (system-ui) fit at 1440 with ~20px to spare and overflow 1280
-  by ~160px; Segoe UI overflows 1440 by ~10px and 1280 by ~170px. Shrinking
-  link padding to 8px is not enough, so the fix needs a layout decision
-  (overflow menu or shorter labels), not a CSS nudge — open (#14).
+- Nav links no longer wrap mid-label (`white-space: nowrap`, 13px). The first
+  attempt (PR #29) also kept all 13 links on one line at any width, which
+  made the page wider than the viewport below about 1545px: on Windows fonts
+  (Segoe UI) by 169px at 1280, 83px at 1366 and 9px at 1440, with Logout
+  clipped and the user box squeezed ("Change password" on two lines).
+  **Fixed properly:** the nav may shrink (`min-width: 0`) and wraps whole
+  links onto a second row (`flex-wrap: wrap`; each link stays on one line);
+  the user box never shrinks or wraps. Measured on the built bundle in
+  headless Chromium with Segoe UI: no horizontal overflow at 1280, 1366,
+  1440, 1545 or 1920; Logout fully visible with a 20px margin on one text
+  line; two nav rows below about 1565px (header 83px tall), one row above
+  (52px). No script and no new component, and every section stays visible;
+  an overflow menu remains the option if the nav outgrows two rows. The UI
+  walkthrough now measures the header at 1280 (`A1b`), the check that would
+  have caught this before release.
 
 ## [0.4.0] - 2026-12-24
 

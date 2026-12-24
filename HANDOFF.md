@@ -776,9 +776,23 @@ packaging (v0.1 tag + notes) - user's call on priority.
   commit: `/api/health` -> `{"status":"ok","service":"iag-api","version":"0.4.0"}`.
   Container build of `d463dd3` on a fresh clone: `363 passed, 3 warnings
   in 226.51s (0:03:46)` | `BUILD_SUMMARY pytest_exit=0 frontend_exit=0
-  total_seconds=234 head=d463dd3` | `SCRIPT_EXIT=0`. Tag and docs publish
-  follow the merge (`docs/release-checklist.md`); the executed record is
-  the next session entry.
+  total_seconds=234 head=d463dd3` | `SCRIPT_EXIT=0`.
+- **v0.4.0 EXECUTED (2026-12-24, `docs/release-checklist.md` order).**
+  OpenHands reviewed the release branch (1 blocker: a stale screenshot
+  was deleted on disk but never staged by the forge publish - fixed and
+  confirmed on a fake repo; 5 should-fix, 1 deferred to task #10).
+  PR #27 squash-merged -> main `9b291f7` (CI green: backend-tests 3m36s).
+  Tag `v0.4.0` -> `9b291f7`, pushed (`git ls-remote --tags origin v0.4.0`
+  prints it); GitHub release created from the `[0.4.0]` changelog section
+  verbatim. 8090 rebuilt from the tag: three replicas healthy,
+  `/api/health` -> `{"status":"ok","service":"iag-api","version":"0.4.0"}`.
+  Docs published through the safe path: `forge.py publish --push` ->
+  iag-docs branch `docs/publish-2026-12-23-9b291f7`, one file
+  (`iag-admin.mdx`, 22+/4-), PR #15 -> iag-docs `7f21237` (Docs build
+  validation + Format check green). First real use found one gap: the
+  push's credential helper is `gh auth git-credential` and the forge's
+  subprocess PATH lacked the GitHub CLI (`gh: command not found`); pushed
+  by hand, fixed in the follow-up PR (GitHub CLI on PATH for git calls).
 - Decisions recorded (both agents, 2026-12-24): build-tool trustworthiness
   before the release; CSV-on-URL dropped as a feature; Playwright in CI
   per PR but non-required until stable; iag-site redesign parked, not

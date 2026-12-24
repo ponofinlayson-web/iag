@@ -306,8 +306,8 @@ async def patch_user(scim_id: str, body: dict, db: DbSession):
             await db.commit()
         except IntegrityError:
             await _recheck_and_409(
-            db, username=fields.get("username"), email=fields.get("email"), exclude_id=ident_id
-        )
+                db, username=fields.get("username"), email=fields.get("email"), exclude_id=ident_id
+            )
     return identity_to_scim(ident)
 
 

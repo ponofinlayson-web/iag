@@ -116,8 +116,10 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
         return JSONResponse(status_code=envelope.status, content=envelope.envelope())
     response = await request_validation_exception_handler(request, exc)
     detail = json.loads(response.body)["detail"]
-    for error in detail:
-        error.pop("input", None)
+    if isinstance(detail, list):
+        for error in detail:
+            if isinstance(error, dict):
+                error.pop("input", None)
     return JSONResponse(status_code=response.status_code, content={"detail": detail},
                         background=response.background)
 

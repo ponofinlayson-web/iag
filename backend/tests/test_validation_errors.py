@@ -71,3 +71,18 @@ def test_scim_validation_errors_keep_their_envelope(admin_client):
     assert body["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:Error"]
     assert "Invalid request body at body" in body["detail"]
     assert isinstance(body["detail"], str) and "input" not in r.text
+
+
+def test_the_handler_survives_a_shape_it_does_not_know(admin_client, monkeypatch):
+    # If a future FastAPI default returns something other than a list of dicts, the
+    # request must still get the handler's 422 - not a 500 from inside the handler.
+    import app.main as main
+
+    async def odd_default(request, exc):
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=422, content={"detail": {"unexpected": "shape", "input": "x"}})
+
+    monkeypatch.setattr(main, "request_validation_exception_handler", odd_default)
+    r = admin_client.post("/api/users", json={"identity_id": 1, "role": "auditor", "password": "short"})
+    assert r.status_code == 422, r.text
+    assert r.json() == {"detail": {"unexpected": "shape", "input": "x"}}

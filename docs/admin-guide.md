@@ -434,6 +434,17 @@ toward the same lockout as login (`423` while locked). **[V]**
   have no adapter; `POST /api/sources/{id}/sync` answers 400). Upload a new
   file to refresh the snapshot.
 
+**Catalog ids.** Every new entitlement gets the next number of a counter
+(`ENT-00001`, `ENT-00002`, …); a number is never reused, even after the
+row that carried it is deleted. An upload or a sync pass that creates an
+entitlement holds that counter until it commits, so a concurrent one
+**waits** for it instead of racing it — under load, two syncs that both
+create entitlements run one after the other. If the counter is ever behind
+the data (a restore from an older dump, a row inserted by hand), the upload
+answers `409` naming the id and writes nothing; a sync pass in the same
+state fails in the run history with the constraint's own text (the
+allocator's number is the key to look for) and writes nothing either. **[V]**
+
 **Connector lifecycle.** `PUT /api/sources/{id}/connector` merges config
 (keys absent from the request keep their stored value; blank clears) and
 validates it live before saving. The **secret is the one exception**: it is

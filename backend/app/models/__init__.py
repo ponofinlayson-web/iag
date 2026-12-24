@@ -15,10 +15,11 @@ from app.models.remediation import (
 from app.models.apikey import ApiKey
 from app.models.risk import RiskSnapshot
 from app.models.scim import ScimSettings
+from app.models.counter import IdCounter
 
 __all__ = [
     "Identity", "User", "DataSource", "Account", "Entitlement", "Campaign", "Review",
     "AuditEntry", "SodRule", "SodEvaluation", "EmailOutbox", "SyncRun",
     "RemediationRule", "RemediationAction", "RemediationSettings", "ApiKey",
-    "RiskSnapshot", "ScimSettings",
+    "RiskSnapshot", "ScimSettings", "IdCounter",
 ]

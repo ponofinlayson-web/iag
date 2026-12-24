@@ -242,10 +242,20 @@ def _alnum(text: str) -> str:
     return "".join(ch.lower() for ch in t if ch.isalnum())
 
 
-def _npx(repo: str, *args: str, text: str | None = None) -> subprocess.CompletedProcess:
+def _win_env() -> dict[str, str]:
+    """PATH with the tools the publish needs but a bare shell may lack:
+    node (prettier) and, for git's `gh auth git-credential` helper, the
+    GitHub CLI (paid for 2026-12-24: the first real push failed with
+    `gh: command not found`)."""
     env = dict(os.environ)
     if os.name == "nt":
-        env["PATH"] = r"C:\Program Files\nodejs;" + env["PATH"]
+        env["PATH"] = (r"C:\Program Files\nodejs;C:\Program Files\GitHub CLI;"
+                       + env["PATH"])
+    return env
+
+
+def _npx(repo: str, *args: str, text: str | None = None) -> subprocess.CompletedProcess:
+    env = _win_env()
     npx = "npx.cmd" if os.name == "nt" else "npx"
     return subprocess.run([npx, "--yes", "prettier@3", *args], cwd=repo, env=env,
                           capture_output=True, text=True, encoding="utf-8", input=text)
@@ -294,7 +304,7 @@ def publish_site(profile: dict, slug: str | None = None, branch: str | None = No
         with open(os.path.join(site, managed[0]), encoding="utf-8-sig") as f:
             formatted = _format_like_ci(repo, managed[0], f.read())
 
-    subprocess.run(["git", "-C", repo, "fetch", "-q", "origin"], capture_output=True)
+    subprocess.run(["git", "-C", repo, "fetch", "-q", "origin"], capture_output=True, env=_win_env())
     base = pub.get("branch", "main")
     sha = subprocess.run(["git", "-C", profile["git"]["repo"], "rev-parse", "--short", "HEAD"],
                          capture_output=True, text=True).stdout.strip()
@@ -347,7 +357,7 @@ def publish_site(profile: dict, slug: str | None = None, branch: str | None = No
                                    capture_output=True, text=True).stdout.strip()
     if push:
         p = subprocess.run(["git", "-C", repo, "push", "-u", "origin", branch],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, env=_win_env())
         out["push"] = {"exit": p.returncode, "tail": (p.stdout + p.stderr)[-300:]}
     gh_repo = re.sub(r"^https://github.com/|\.git$", "", pub.get("push_url", ""))
     out["next"] = ("gh pr create " + (f"--repo {gh_repo} " if gh_repo else "")

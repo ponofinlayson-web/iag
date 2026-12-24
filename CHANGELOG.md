@@ -56,6 +56,16 @@ All notable changes to IAG are documented here. Format follows
 
 ### Fixed
 
+- **A campaign deadline with a timezone no longer answers 500.** `POST` and
+  `PUT /api/campaigns` with an aware `deadline` (`2027-03-31T00:00:00Z` or an
+  offset) failed on PostgreSQL (`can't subtract offset-naive and
+  offset-aware datetimes`: the column is TIMESTAMP WITHOUT TIME ZONE) and,
+  on SQLite, stored the offset unconverted. An aware value is now converted
+  to UTC and stored naive, the same way `expires_at` of an API key is; a
+  naive value is taken as already UTC, and an unparsable one is still 422.
+  Found by the documentation seed fixture. Regression tests cover create,
+  update, clearing the deadline and the read-back shape.
+
 - Nav links no longer wrap mid-label (`white-space: nowrap`, 13px). The first
   attempt (PR #29) also kept all 13 links on one line at any width, which
   made the page wider than the viewport below about 1545px: on Windows fonts

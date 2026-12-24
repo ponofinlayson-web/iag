@@ -53,7 +53,7 @@
 IAG (Identity & Access Governance) is a self-hosted application that:
 
 - **Ingests identities and access** from CSV uploads or live connectors
-  (LDAP/AD, Microsoft Entra ID, SQL, CSV-on-URL) into a stable entitlement
+  (LDAP/AD, Microsoft Entra ID, SQL) into a stable entitlement
   catalog. Re-syncs refresh; they never duplicate.
 - **Runs certification campaigns** scoped by source, department, privilege, or
   orphaned accounts. Reviewers approve or revoke; campaigns auto-complete at
@@ -202,7 +202,7 @@ reads.
 
 ### 4.3 Sources
 
-Data sources (CSV upload, LDAP, Entra ID, SQL, CSV-on-URL) and their
+Data sources (CSV upload, LDAP, Entra ID, SQL) and their
 accounts. Create-source is a modal with owner autocomplete (typeahead over
 real identities — the owner field takes an **employee ID**). Connector
 configuration, manual **Sync now**, sync history, and account linking
@@ -414,7 +414,9 @@ toward the same lockout as login (`423` while locked). **[V]**
   for sync-only use.
 - **SQL** — admin-supplied query; validation runs `LIMIT 1` for real; secrets
   are stored separately from the URL (`$SECRET` placeholder).
-- **CSV-on-URL** — scheduled re-pull.
+- **CSV / XLSX** — upload-only: no connector config, no schedule (these types
+  have no adapter; `POST /api/sources/{id}/sync` answers 400). Upload a new
+  file to refresh the snapshot.
 
 **Connector lifecycle.** `PUT /api/sources/{id}/connector` merges config
 (keys absent from the request keep their stored value; blank clears) and

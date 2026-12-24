@@ -390,21 +390,25 @@ Q5 (product gap, NOT a bug — needs a decision): one Account carries exactly
    cannot represent "this account has 5 entitlements". Fixing it properly
    means a junction table + migration + a re-litigated REQUIREMENTS 3.3.
    Do NOT do this casually.
-Q6 (push, needs explicit go-ahead): branch
-   `hardening/upload-crash-source-update-auth-gate` holds 11 local commits
-   (code: 01bca34, aa0e7e1, 9bdc6f4, 91bad78, 0f060e9 - LDAP DN-first search,
-   f5cfcfa - local identity/user creation, both 2026-12-23; docs/handoff
-   after them - see `git log main..HEAD`), 347
-   tests green. Everything up to ac938a3 was
-   reviewed by the OpenHands agent (3 passes + 2 verification passes, no
-   open blockers; replies in G:\projects\scratch\iag-review\replies);
-   f5cfcfa is NOT yet reviewed - hand it over before the push.
-   NOT pushed - gh CLI is not installed on this host. Branch + PR per
-   AGENTS.md. The iag-docs clone has an uncommitted iag-admin.mdx mirror;
-   do not commit/publish it without the go-ahead in Q3.
-   The user is comparing 8090 (old build) against 8091 (this branch, cloned
-   DB) before approving - see session 38. After approval: rebuild 8090 from
-   the branch too.
+Q6 (push - authorised 2026-12-23: "have OpenHands review and implement any
+   feedback which improves the finished product. Then push the PR"):
+   branch `hardening/upload-crash-source-update-auth-gate` PUSHED, __PR__.
+   Commits (code: 01bca34, aa0e7e1, 9bdc6f4, 91bad78, 0f060e9 - LDAP
+   DN-first search, f5cfcfa - local identity/user creation, 1d4adc0 -
+   review round 5 fixes, 3d3f905 - verification-pass fixes; the rest are
+   docs/handoff - see `git log main..HEAD`), 361 tests green. Review
+   trail: OpenHands 3 passes + 2 verification passes for the hardening
+   commits; PASS G (backend/security) + PASS H (frontend/UX) for f5cfcfa,
+   every finding implemented in 1d4adc0; PASS I verification of that
+   commit: 1 blocker (CSV import update rows were not flushed under autoflush=False, so later duplicate/cycle checks read stale state) + 5 should-fix (PUT e-mail rule only on change, bump on re-enable, PUT race 409, reveal-dialog error, guide wording), all fixed in 3d3f905 - 361 tests (replies in
+   G:\projects\scratch\iag-review\replies). gh CLI v2.106.1
+   IS installed (C:\Program Files\GitHub CLI - not on PATH, see session
+   38). The iag-docs clone has an uncommitted iag-admin.mdx mirror; do not
+   commit/publish it without the go-ahead in Q3. Stacks: 8090 still runs
+   the OLD build and the OLD schema (0010 not applied there) - rebuild it
+   from the branch after the PR merges; 8091 = this branch on the cloned
+   DB (0010 applied, nobody logged out); 8092 (throwaway UI stack) is torn
+   down, the Playwright venv stays (the user asked for it).
 Q7 (engineering follow-ups the review deferred - "deferrable for push, not
    for release): (a) IntegrityError -> rollback + 409 helper for the
    SELECT-then-write races (create/update source name, concurrent uploads
@@ -415,6 +419,16 @@ Q7 (engineering follow-ups the review deferred - "deferrable for push, not
    sessions (stateless JWT; a `pwd_ver` claim would close it); (d) the S4
    audit of db.add()+same-request SELECT paths given autoflush=False
    (sync_worker, identities import, campaigns start are unaudited).
+   Q7 update (2026-12-23, after 1d4adc0 + 3d3f905): (a) CLOSED for
+   identities / users / the CSV import (`_flush_or_409` in
+   routers/identities.py, used by users.py; PUT commit guarded too) - the
+   source-name, concurrent-upload and SCIM-settings races remain, and the
+   SCIM router's create/PUT/PATCH still flush/commit bare (race = 500, not
+   a SCIM 409 envelope); (c) deactivation now revokes sessions for good
+   (`users.session_version` + cookie claim `ver`, migration 0010) - a
+   password change still leaves other sessions alive; bumping the version
+   in change-password / reset-password would close it (one line each + a
+   test).
 
 DECISION STILL RATIFIED (2026-08-24): v0.3.0 tag STAYS on 779fe8e.
 Do NOT delete/retag. Remote tag untouched. Post-tag commits untagged.
@@ -657,6 +671,37 @@ packaging (v0.1 tag + notes) - user's call on priority.
   mirror (iag-docs copy uncommitted - Q3). Design decisions were taken
   under the "best practices" mandate, not individually ratified - confirm
   with the user alongside the 8091 comparison.
+- Review round 5/6 (same session; user: "have OpenHands review and
+  implement any feedback which improves the finished product. Then push
+  the PR"). PASS G (backend/security) + PASS H (frontend/UX) reviewed
+  f5cfcfa; every finding implemented in commit 1d4adc0: PUT never changes
+  status by omission (`is_active` absent keeps), employee_id stripped on
+  PUT, ONE shared deactivation cascade (app/core/deactivation.py - SCIM
+  PUT/PATCH/DELETE cascade too), identity_updated carries a field-level
+  `changes` diff, CSV import reports clashing rows + manager cycles per
+  line, IntegrityError -> 409 race fallback, e-mail shape 400, UI fixes
+  (manager guard closure, in-dialog errors, Status select self-guard,
+  delete dialog focuses Cancel, server-resolved manager_employee_id). NEW
+  finding from the browser-level test [V]: a re-enabled login revived the
+  cookie issued before the deactivation -> users.session_version
+  (migration 0010) + cookie claim `ver` + 401 on mismatch. [V] 357 tests;
+  [V] 0010 proven on fresh + existing SQLite volumes and applied to the
+  cloned Postgres stack (8091, nobody logged out); [V] Playwright 22/22 on
+  a fresh 8092 stack (A12b now asserts the old cookie stays dead). PASS I
+  verification of 1d4adc0: 1 blocker (CSV import update rows were not flushed under autoflush=False, so later duplicate/cycle checks read stale state) + 5 should-fix (PUT e-mail rule only on change, bump on re-enable, PUT race 409, reveal-dialog error, guide wording), all fixed in 3d3f905 - 361 tests. Pushed + PR: __PR__.
+- Playwright (user: "virtual browsing would be the most human-like
+  approach"): dedicated venv G:\iag-test\.venv-ui (Python 3.14, chromium
+  161), script G:\iag-test\ui_human_test.py (22 acts, screenshots in
+  G:\iag-test\shots-ui, result JSON + log beside it), throwaway stack
+  overlay G:\iag-test\compose.ui.yaml (project iag-ui, port 8092, fresh
+  DB: `docker compose -f compose.yaml -f G:\iag-test\compose.ui.yaml up
+  -d --build` / `down -v`). Quirk: `has_text` with a regex matched 0 rows
+  where the string form matched 1 - use strings. The user's desktop client
+  errors on goose execute_javascript tool graphs ("Cannot read properties
+  of undefined (reading 'length')") - avoid it; the scrapling browser
+  tools are only reachable through it. Background workers log "pass
+  crashed" during pytest (they use the global engine, not the test DB) -
+  pre-existing noise, not a failure.
 - Host tooling for the user: ldp.exe (RSAT Optional Feature, not installed
   on this host), Apache Directory Studio. glauth `LimitFailedBinds` is on.
 - Untracked `research/sailpoint/` appeared in the working tree mid-session

@@ -1,0 +1,216 @@
+name: Release image
+
+# Turns a tag into a published, proven image:
+# ghcr.io/ponofinlayson-web/iag:<version>
+#
+# On a tag v* (a release is a deliberate act - the owner pushes the tag):
+#   verify  the tag must equal backend/pyproject.toml's version; the backend
+#           suite and the frontend build run on the runner and become the
+#           BUILD_SUMMARY line (the shape every cubicle handoff quotes).
+#   image   buildx builds the Dockerfile (linux/amd64: the host and the CI
+#           runners), pushes with build provenance, pulls the pushed image
+#           back and proves it: /api/health answers the tag's version, the
+#           SPA is served, and the label carries the verify job's line for
+#           the tagged commit.
+#
+# workflow_dispatch is a DRY RUN of the ref it is started on: the same two
+# jobs, the image is loaded on the runner instead of pushed, nothing leaves
+# the runner. It is how a change to this file is proven before a release.
+#
+# Permissions: contents read and packages write, both through GITHUB_TOKEN -
+# no secret of our own. The package is private until it is made public by
+# hand (docs/release-checklist.md, step 6).
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/ponofinlayson-web/iag
+
+jobs:
+  verify:
+    name: Tag = pyproject version, suite green, BUILD_SUMMARY
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      head: ${{ steps.tag.outputs.head }}
+      short: ${{ steps.tag.outputs.short }}
+      build_summary: ${{ steps.summary.outputs.build_summary }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The tag must equal backend/pyproject.toml's version
+        id: tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          py=$(python3 -c "import tomllib; print(tomllib.load(open('backend/pyproject.toml', 'rb'))['project']['version'])")
+          if [ "$REF_TYPE" = "tag" ]; then
+            ver=${REF_NAME#v}
+            if [ "$ver" != "$py" ]; then
+              echo "::error::tag $REF_NAME does not equal backend/pyproject.toml version $py - the release pull request (docs/release-checklist.md, step 1) was not done"
+              exit 1
+            fi
+          else
+            ver=$py  # dry run: the version in the tree
+          fi
+          {
+            echo "version=$ver"
+            echo "head=$SHA"
+            echo "short=${SHA::12}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+          # the runner's uv equals the image's: keep equal to the uv stage tag in the Dockerfile
+          version: "0.14.0"
+
+      - name: Backend suite
+        id: pytest
+        working-directory: backend
+        env:
+          IAG_ENV: test
+          IAG_SECRET_KEY: ci-secret-key-0123456789abcdef0123456789abcdef
+        run: |
+          start=$(date +%s)
+          set +e
+          uv run pytest tests/ -q 2>&1 | tee /tmp/pytest.log
+          code=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "exit=$code"
+            echo "seconds=$(( $(date +%s) - start ))"
+            echo "line=$(grep -E '[0-9]+ passed' /tmp/pytest.log | tail -1 | tr -d '=#')"
+          } >> "$GITHUB_OUTPUT"
+          test "$code" -eq 0
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend build
+        id: vite
+        working-directory: frontend
+        run: |
+          start=$(date +%s)
+          set +e
+          npm ci 2>&1 | tail -3
+          npm run build 2>&1 | tee /tmp/vite.log
+          code=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "exit=$code"
+            echo "seconds=$(( $(date +%s) - start ))"
+            echo "line=$(grep -E 'built in' /tmp/vite.log | tail -1)"
+          } >> "$GITHUB_OUTPUT"
+          test "$code" -eq 0
+
+      - name: BUILD_SUMMARY (the job summary carries the three lines)
+        id: summary
+        env:
+          P_EXIT: ${{ steps.pytest.outputs.exit }}
+          F_EXIT: ${{ steps.vite.outputs.exit }}
+          P_SEC: ${{ steps.pytest.outputs.seconds }}
+          F_SEC: ${{ steps.vite.outputs.seconds }}
+          P_LINE: ${{ steps.pytest.outputs.line }}
+          F_LINE: ${{ steps.vite.outputs.line }}
+          HEAD: ${{ steps.tag.outputs.head }}
+        run: |
+          line="BUILD_SUMMARY pytest_exit=$P_EXIT frontend_exit=$F_EXIT total_seconds=$(( P_SEC + F_SEC )) head=$HEAD"
+          {
+            echo "build_summary=$line"
+            echo "pytest_line=$P_LINE"
+            echo "frontend_line=$F_LINE"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo '```'
+            echo "$P_LINE"
+            echo "frontend: $F_LINE"
+            echo "$line"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$line"
+
+  image:
+    name: Build, push on a tag, prove the image
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      SHORT: ${{ needs.verify.outputs.short }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Sign in to ghcr.io (a tag run pushes)
+        if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the image (push on a tag, load on a dry run)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: ${{ github.event_name == 'push' }}
+          # a dry run keeps the image on the runner for the proof steps below
+          load: ${{ github.event_name != 'push' }}
+          # provenance attestations ride only with a push - the docker loader drops them
+          provenance: ${{ github.event_name == 'push' && 'mode=max' || 'false' }}
+          tags: |
+            ${{ env.IMAGE }}:${{ env.VERSION }}
+            ${{ env.IMAGE }}:sha-${{ env.SHORT }}
+          labels: |
+            io.iam-simplified.iag.build-summary=${{ needs.verify.outputs.build_summary }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Pull the published image back (the registry's artifact, not the local build)
+        if: github.event_name == 'push'
+        run: docker pull "$IMAGE:$VERSION"
+
+      - name: Prove it - health answers the tag's version, the SPA is served, the label names the commit
+        env:
+          BUILD_SUMMARY: ${{ needs.verify.outputs.build_summary }}
+        run: |
+          set -e
+          ref="$IMAGE:$VERSION"
+          docker run -d --name iag-release-smoke -p 18000:8000 \
+            -e IAG_ENV=test \
+            -e IAG_SECRET_KEY=smoke-secret-key-0123456789abcdef0123456789abcdef \
+            "$ref" >/dev/null
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18000/api/health >/tmp/health.json 2>/dev/null; then break; fi
+            sleep 2
+          done
+          echo "health: $(cat /tmp/health.json)"
+          grep -q "\"version\":\"$VERSION\"" /tmp/health.json \
+            || { echo "::error::/api/health does not answer version $VERSION"; exit 1; }
+          code=$(curl -s -o /tmp/index.html -w '%{http_code}' http://127.0.0.1:18000/)
+          grep -q '<div id="root"' /tmp/index.html && [ "$code" = 200 ] \
+            || { echo "::error::/ answered $code without the SPA index (the static build is not in the image)"; exit 1; }
+          label=$(docker inspect --format '{{ index .Config.Labels "io.iam-simplified.iag.build-summary" }}' "$ref")
+          echo "label:  $label"
+          [ "$label" = "$BUILD_SUMMARY" ] \
+            || { echo "::error::the build-summary label differs from the verify job's line"; exit 1; }
+          echo "IMAGE_PROOF ok version=$VERSION $label"

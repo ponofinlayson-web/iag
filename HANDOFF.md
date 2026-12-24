@@ -774,8 +774,11 @@ packaging (v0.1 tag + notes) - user's call on priority.
   throwaway clone of iag-docs: unmanaged files byte-identical, second run
   "nothing to commit", dirty clone refused). 8090 rebuilt from the release
   commit: `/api/health` -> `{"status":"ok","service":"iag-api","version":"0.4.0"}`.
-  Tag and docs publish follow the merge (`docs/release-checklist.md`); the
-  executed record is the next session entry.
+  Container build of `d463dd3` on a fresh clone: `363 passed, 3 warnings
+  in 226.51s (0:03:46)` | `BUILD_SUMMARY pytest_exit=0 frontend_exit=0
+  total_seconds=234 head=d463dd3` | `SCRIPT_EXIT=0`. Tag and docs publish
+  follow the merge (`docs/release-checklist.md`); the executed record is
+  the next session entry.
 - Decisions recorded (both agents, 2026-12-24): build-tool trustworthiness
   before the release; CSV-on-URL dropped as a feature; Playwright in CI
   per PR but non-required until stable; iag-site redesign parked, not

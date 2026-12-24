@@ -32,7 +32,10 @@ guide's release appendix and in `HANDOFF.md`.
   run 2026-08-28, before those existed) - and pushed to the default branch
   with a token in the URL. The host-side `publish_docs.py` helper is
   retired; its checks live in `forge.py` now.
-- **Release checklist** added: `docs/release-checklist.md`.
+- **Release checklist** added: `docs/release-checklist.md`; the old
+  `scripts/release.ps1` tagger is removed - it bumped two of the version
+  surfaces and pushed `HEAD` straight to the default branch, which the
+  protected `main` rejects.
 - **Version surfaces** at 0.4.0: `pyproject.toml` and `uv.lock`,
   `package.json` and its lock, `main.py` (FastAPI title, `/api/health`),
   `README.md`, `SECURITY.md`, the admin guide's title and release appendix.

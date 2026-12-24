@@ -185,7 +185,10 @@ def _merge_nav(site: str, slug: str, group: str) -> None:
 
 
 def _slug(profile: dict, slug: str | None) -> str:
-    return slug or profile.get("slug") or profile.get("name", "project") + "-admin"
+    slug = slug or profile.get("slug") or profile.get("name", "project") + "-admin"
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", slug) or ".." in slug:
+        raise SystemExit(f"slug {slug!r} must be a plain page name (letters, digits, . _ -)")
+    return slug
 
 
 def export_mintlify(profile: dict, slug: str | None = None) -> dict:
@@ -282,6 +285,26 @@ def publish_site(profile: dict, slug: str | None = None, branch: str | None = No
     managed = _managed_files(site, slug)
     if not os.path.isfile(os.path.join(site, managed[0])):
         raise SystemExit(f"{managed[0]} missing in {site} - run export first")
+    if branch and (branch.startswith("-") or ".." in branch or "\\" in branch):
+        raise SystemExit(f"branch {branch!r} is not a usable git branch name")
+    # Formatting is computed before anything is touched: a formatter failure
+    # or a content mismatch leaves the repo exactly as it was.
+    formatted = None
+    if pub.get("format") == "prettier":
+        with open(os.path.join(site, managed[0]), encoding="utf-8-sig") as f:
+            formatted = _format_like_ci(repo, managed[0], f.read())
+
+    subprocess.run(["git", "-C", repo, "fetch", "-q", "origin"], capture_output=True)
+    base = pub.get("branch", "main")
+    sha = subprocess.run(["git", "-C", profile["git"]["repo"], "rev-parse", "--short", "HEAD"],
+                         capture_output=True, text=True).stdout.strip()
+    branch = branch or f"docs/publish-{date.today().isoformat()}-{sha}"
+    # The branch comes first, on the clean tree: nothing on disk can be lost
+    # by the switch, and the removals below happen on the branch they belong to.
+    on = subprocess.run(["git", "-C", repo, "checkout", "-q", "-B", branch, f"origin/{base}"],
+                        capture_output=True, text=True)
+    if on.returncode != 0:
+        subprocess.run(["git", "-C", repo, "checkout", "-q", "-B", branch], check=True)
 
     removed = []
     dst_shots = os.path.join(repo, "screenshots")
@@ -294,30 +317,27 @@ def publish_site(profile: dict, slug: str | None = None, branch: str | None = No
     for rel in managed:
         src, dst = os.path.join(site, rel), os.path.join(repo, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        if rel == managed[0] and pub.get("format") == "prettier":
-            with open(src, encoding="utf-8-sig") as f:
-                text = _format_like_ci(repo, rel, f.read())
+        if formatted is not None and rel == managed[0]:
             with open(dst, "w", encoding="utf-8", newline="\n") as f:
-                f.write(text)
+                f.write(formatted)
         else:
             shutil.copy2(src, dst)
         copied.append(rel)
 
-    subprocess.run(["git", "-C", repo, "fetch", "-q", "origin"], capture_output=True)
-    base = pub.get("branch", "main")
-    sha = subprocess.run(["git", "-C", profile["git"]["repo"], "rev-parse", "--short", "HEAD"],
-                         capture_output=True, text=True).stdout.strip()
-    branch = branch or f"docs/publish-{date.today().isoformat()}-{sha}"
-    on = subprocess.run(["git", "-C", repo, "checkout", "-q", "-B", branch, f"origin/{base}"],
-                        capture_output=True, text=True)
-    if on.returncode != 0:
-        subprocess.run(["git", "-C", repo, "checkout", "-q", "-B", branch], check=True)
-    subprocess.run(["git", "-C", repo, "add", "--", *managed], check=True)
+    # -A over the managed paths only, so a removed screenshot is staged as a
+    # deletion. The dirty guard above guarantees there is nothing else under
+    # these paths that -A could sweep in.
+    paths = [managed[0]] + (["screenshots"] if os.path.isdir(dst_shots) else [])
+    subprocess.run(["git", "-C", repo, "add", "-A", "--", *paths], check=True)
+    out = {"repo": repo, "branch": branch, "copied": copied, "removed": removed,
+           "untouched": "everything else in the repo (.github, LICENSE, docs.json, ...)"}
+    staged = subprocess.run(["git", "-C", repo, "diff", "--cached", "--quiet"])
+    if staged.returncode == 0:   # the export already is what origin/<base> carries
+        out["commit"] = "nothing to commit - already published"
+        return out
     c = subprocess.run(["git", "-C", repo, "commit", "-q", "-m",
                         f"docs: forge publish {date.today().isoformat()} from {profile.get('name')}@{sha}"],
                        capture_output=True, text=True)
-    out = {"repo": repo, "branch": branch, "copied": copied, "removed": removed,
-           "untouched": "everything else in the repo (.github, LICENSE, docs.json, ...)"}
     if c.returncode != 0:
         msg = (c.stdout + c.stderr).strip()
         out["commit"] = ("nothing to commit - already published" if "nothing to commit" in msg
@@ -330,7 +350,8 @@ def publish_site(profile: dict, slug: str | None = None, branch: str | None = No
                            capture_output=True, text=True)
         out["push"] = {"exit": p.returncode, "tail": (p.stdout + p.stderr)[-300:]}
     gh_repo = re.sub(r"^https://github.com/|\.git$", "", pub.get("push_url", ""))
-    out["next"] = (f"gh pr create --repo {gh_repo} --base {base} --head {branch} "
+    out["next"] = ("gh pr create " + (f"--repo {gh_repo} " if gh_repo else "")
+                   + f"--base {base} --head {branch} "
                    f"--title \"docs: {slug} {date.today().isoformat()} ({profile.get('name')}@{sha})\" --fill")
     return out
 

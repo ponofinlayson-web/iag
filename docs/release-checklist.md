@@ -17,8 +17,9 @@ request or `HANDOFF.md` - no remembered numbers. `X.Y.Z` is the new version,
       with a short lead paragraph (what a reader gets) and a fresh, empty
       `## [Unreleased]` on top. CI, docs tooling and version-surface changes
       go under `### Changed (release and pipeline)`.
-- [ ] `git grep -n "P.Q.R" -- ':!CHANGELOG.md' ':!HANDOFF.md' ':!SPECS'`
-      returns only historical validation appendices.
+- [ ] `git grep -nE "\bP\.Q\.R\b" -- ':!CHANGELOG.md' ':!HANDOFF.md' ':!SPECS' ':!docs-site' ':!docs/_evidence.json' ':!docs/marketing-site-refresh-plan.md'`
+      leaves only history: the validation appendices' health rows and
+      sentences that name the previous release ("P.Q.R added ...").
 - [ ] Regenerate the docs export after the guide changes:
       `python scripts/docs-forge/forge.py export scripts/docs-forge/profiles/iag.json`
       (rewrites `docs-site/iag-admin.mdx`; the publish step takes it from
@@ -32,6 +33,8 @@ request or `HANDOFF.md` - no remembered numbers. `X.Y.Z` is the new version,
 - [ ] `git switch main && git pull --ff-only`
 - [ ] `git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`
 - [ ] `git ls-remote --tags origin vX.Y.Z` prints the tag.
+- [ ] Optional: a GitHub release for the tag - `gh release create vX.Y.Z
+      --title "vX.Y.Z" --notes-file <the changelog section of this version>`.
 
 ## 3. Prove the artifact
 

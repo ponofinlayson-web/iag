@@ -670,7 +670,25 @@ Fixes contributed during validation are listed under `[0.4.0]` in
 of 500 on duplicates and races, and a linear-time e-mail shape check
 (CodeQL).
 
-## 13. Where to read more
+## 13. Appendix D — Release check (v0.4.0, 2026-12-24)
+
+Environment: the local dev stack (compose project `iag`, port 8090) rebuilt
+from the release commit, and the backend suite plus the frontend build run
+with the container build script (`iag-build.sh`) on a fresh clone of that
+commit. Figures are copied from tool output.
+
+| Check | Result |
+| --- | --- |
+| Backend suite (pytest, SQLite) | `363 passed, 3 warnings in 226.51s (0:03:46)` |
+| Frontend build | `✓ built in 666ms` |
+| Build line | `BUILD_SUMMARY pytest_exit=0 frontend_exit=0 total_seconds=234 head=d463dd3` |
+| Health (three replicas on 8090) | `{"status":"ok","service":"iag-api","version":"0.4.0"}` |
+| Docs publish | the page and its screenshots only, through a pull request in the docs repo (`docs/release-checklist.md`, step 4) |
+
+The backend and frontend code at the tag is that of commit `d463dd3`; later
+commits on the release branch change documentation only.
+
+## 14. Where to read more
 
 - `README.md` — getting running
 - `REQUIREMENTS.md` — domain rules, roles, invariants (the contract)

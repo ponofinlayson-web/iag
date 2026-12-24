@@ -1,4 +1,4 @@
-"""Repo tests for scripts/docs-forge (TASKS #15): stdlib unittest, no stack, no browser.
+"""Repo tests for scripts/docs-forge: stdlib unittest, no stack, no browser.
 
 The test imports proof.py the way forge.py does (sys.path from the file's own directory), so
 the tests run from any cwd: python -m unittest discover -s scripts/docs-forge/tests
@@ -70,6 +70,11 @@ class ProofLineEndings(unittest.TestCase):
     def test_the_lf_bytes_are_the_hashed_bytes(self):
         body = b'{\n  "version": 1\n}\n'
         res = proof.compute_proof(self.shots.dir, self._fixture("f.json", body))
+        self.assertEqual(res["fixture_sha256"], hashlib.sha256(body).hexdigest()[:12])
+
+    def test_a_fixture_without_line_endings_is_hashed_as_is(self):
+        body = b'{"v": 1}'
+        res = proof.compute_proof(self.shots.dir, self._fixture("none.json", body))
         self.assertEqual(res["fixture_sha256"], hashlib.sha256(body).hexdigest()[:12])
 
     def test_a_changed_fixture_still_changes_the_proof(self):

@@ -1,6 +1,6 @@
 """Campaign deadline: aware and naive input are both accepted and stored as UTC-naive.
 
-Found by the documentation fixture (TASKS #16): `POST /api/campaigns` with a timezone-aware
+Found by the documentation seed fixture: `POST /api/campaigns` with a timezone-aware
 deadline answered 500 on PostgreSQL (`can't subtract offset-naive and offset-aware datetimes`),
 because the column is TIMESTAMP WITHOUT TIME ZONE and the value was passed through as sent.
 """

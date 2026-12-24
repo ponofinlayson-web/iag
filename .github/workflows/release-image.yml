@@ -66,7 +66,7 @@ jobs:
           # Both places that name the version must agree with the tag before
           # anything is built or pushed: FastAPI(version=) and /api/health
           # (two hardcoded copies; a release PR can bump one and miss the other).
-          c=$(grep -cF -e "version=\"$ver\"" -e "\"version\": \"$ver\"" backend/app/main.py)
+          c=$(grep -cF -e "version=\"$ver\"" -e "\"version\": \"$ver\"" backend/app/main.py || true)
           if [ "$c" -ne 2 ]; then
             echo "::error::backend/app/main.py names version $ver on $c lines, expected 2 - the version bump is incomplete (docs/release-checklist.md, step 1)"
             exit 1

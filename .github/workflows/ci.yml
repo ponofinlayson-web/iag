@@ -8,6 +8,7 @@ on:
 jobs:
   backend-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: backend
@@ -27,10 +28,13 @@ jobs:
         env:
           IAG_ENV: test
           IAG_SECRET_KEY: ci-secret-key-0123456789abcdef0123456789abcdef
-        run: uv run pytest tests/ -x -q
+        # No -x: the full count is the evidence quoted from a green run, and
+        # one failure should not hide the rest of the suite.
+        run: uv run pytest tests/ -q
 
   frontend-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 

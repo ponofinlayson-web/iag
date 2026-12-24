@@ -376,8 +376,14 @@ Q1 (decision, blocks marketing refresh): version string. Site says v0.3.0;
    (2026-08-29), so the real choice is 0.3.2 / 0.4.0 / drop it. See
    docs/marketing-site-refresh-plan.md §5.1 (reviewed and corrected in
    session 37: Option A is 0.3.2; Option C drops the version only).
+   Q1 RESOLVED (2026-12-23): Option C APPLIED - no version on the site
+   (iag-site 4a423d5: eyebrow, specimens caption and footer; the footer
+   reads "LEDGER - DEC 2026"). No tag was cut.
 Q2 (decision): "Open-core" on the marketing site implies a proprietary
    edition that does not exist in this repo. Keep or drop?
+   Q2 APPLIED (2026-12-23) per the plan recommendation: the eyebrow now
+   reads "Self-hosted - Open source - MIT" (iag-site 4a423d5). FLAGGED for
+   the user to confirm - one-line revert.
 Q3 (publishing, needs explicit go-ahead): forge capture -> export ->
    publish for docs.iam-simplified.com, then the iag-site refresh per
    docs/marketing-site-refresh-plan.md. Both are release acts.
@@ -385,6 +391,12 @@ Q3 (publishing, needs explicit go-ahead): forge capture -> export ->
    after PR #23 merges (see Q8). The iag-site (marketing) refresh is still
    plan-only (docs/marketing-site-refresh-plan.md) and still needs its own
    go-ahead.
+   Q3 EXECUTED (2026-12-23/24, user: "Proceed with all to align GitHub to
+   Mintlify site to marketing site end-to-end; make all work real/live"):
+   BOTH PUBLISHED. Marketing site live at iag-site 4a423d5 (Cloudflare
+   Pages built from main automatically), docs live at iag-docs e42a4ec.
+   Step-by-step record: docs/marketing-site-refresh-plan.md section 0 and
+   the Q8 EXECUTED block below.
 Q4 (polish, cosmetic): nav items "SoD Rules" and "API Keys" wrap to two
    lines at 1440px, making the top bar uneven. Layout.tsx.
 Q5 (product gap, NOT a bug — needs a decision): one Account carries exactly
@@ -414,6 +426,16 @@ Q6 (push - authorised 2026-12-23: "have OpenHands review and implement any
    from the branch after the PR merges; 8091 = this branch on the cloned
    DB (0010 applied, nobody logged out); 8092 (throwaway UI stack) is torn
    down, the Playwright venv stays (the user asked for it).
+    Q6 update (2026-12-23/24): PR #23 MERGED - squash d46ca53 on main (21
+    commits, 363 tests, CodeQL clean); branch deleted locally and on the
+    remote. main is now 073cdbd (= d46ca53 + the docs-only #24). 8090
+    REBUILT from main: 3 replicas healthy, alembic_version 0010, all 5
+    users carry session_version, login -> httpOnly iag_session -> /me 200
+    -> logout -> 401, served bundle contains "Add identity" / "New person"
+    (image layers were cached from the af101e3 UI build - legitimate:
+    `git diff af101e3 d46ca53 -- backend frontend compose.yaml Dockerfile`
+    is empty). 8091 unchanged (af101e3 == main's code). The iag-docs mirror
+    is COMMITTED + PUBLISHED (e42a4ec); the clone is clean.
 Q7 (engineering follow-ups the review deferred - "deferrable for push, not
    for release): (a) IntegrityError -> rollback + 409 helper for the
    SELECT-then-write races (create/update source name, concurrent uploads
@@ -491,6 +513,46 @@ Q8 (documentation accuracy audit, 2026-12-23 - user: "Is all documentation
    G:\iag-docs mirror, which is current and byte-identical to docs-site)
    as the first act after the merge; rebuild 8090 from main at the same
    time. Do not publish before the merge.
+
+    EXECUTED (2026-12-23/24, user: "Proceed with all to align GitHub to
+    Mintlify site to marketing site end-to-end; make all work real/live"):
+    - PR #23 MERGED (squash d46ca53; 21 commits; 363 tests; CodeQL "no new
+      alerts"). pytest on main d46ca53: "363 passed, 3 warnings in
+      187.27s" -> N = 363 for the site.
+    - iag-site (marketing) PR #2 -> main 4a423d5: plan 5.1 Option C, 5.2
+      "363 backend tests green - Dec 2026", 5.3 MIT-licensed, 5.4 "Open
+      source - MIT", FIG. 05 caption tag fixed, "stateless tokens" not
+      JWTs, CSV-on-URL dropped, FIG. 03 alt text, ticker "LIVE" ->
+      "SAMPLE", screenshots 03/05 replaced. LIVE: https://iam-simplified.com/
+      == 4a423d5 (HTML identical, PNG sha256 match). Cloudflare Pages IS
+      git-connected to iag-site main (GitHub App - no repo webhook, which
+      is why session 39 concluded otherwise): the merge deployed production
+      within ~5 min, no wrangler push.
+    - Cloudflare account note: `wrangler login` was authorised for
+      founder@iam-simplified.com (account f7e3d863...): that account has NO
+      Pages projects and no project "iag"; iag.pages.dev is an unrelated
+      third-party site. Only matters if a manual deploy is ever needed -
+      G:\iag-test\deploy_site.ps1 -Project <name> (needs that account).
+    - CSV-on-URL over-claim found while editing the site and corrected in
+      PR #24 (073cdbd): guide overview / 4.3 / connector list, README and
+      the site. No adapter ever existed (`git log -S CsvAdapter` empty);
+      csv/xlsx are upload-only (manual sync -> 400). The [0.3.0] changelog
+      entry is left as written; the correction is under [Unreleased] Docs.
+    - docs.iam-simplified.com PUBLISHED: iag-docs PR #14 -> main e42a4ec
+      ("docs: forge publish 2026-12-23 from iag@073cdbd"). NOT via
+      `forge.py publish` (it deletes .github/ and LICENSE) - copy script
+      G:\iag-test\publish_docs.py (docs-site -> iag-docs, prettier
+      --write on the MDX, alphanumeric-stream equality 25216 == 25216, PNG
+      hash check; CI emulation passes). Live probe: "363 tests", "Appendix
+      C", "Add identity", "not a JWT", "upload-only" PRESENT; "CSV-on-URL"
+      and 290/324/357/361 absent. docs.json / introduction.mdx / README /
+      LICENSE untouched.
+    - Order: the plan wanted site before or with docs; the site went live
+      ~02:35Z via the git integration, the docs ~02:50Z - about 15 minutes
+      in which the site said 363 and the docs said 290.
+    - Open for the user: confirm "Open-core" removal and the "SAMPLE"
+      relabel (one-line reverts); iag-site PR #1 (night-ledger redesign)
+      still open, needs a rebase onto 4a423d5.
 
 DECISION STILL RATIFIED (2026-08-24): v0.3.0 tag STAYS on 779fe8e.
 Do NOT delete/retag. Remote tag untouched. Post-tag commits untagged.

@@ -1,9 +1,45 @@
-# Marketing site refresh — PLAN (not executed)
+# Marketing site refresh — EXECUTED 2026-12-23
 
-**Status:** PLAN ONLY. Nothing in this document has been applied.
+**Status:** EXECUTED. Live at 2026-12-24 02:35Z (site) and about 02:50Z (docs).
+The plan below is kept as written; §0 records what actually happened, including
+the places where the plan's assumptions were wrong.
 **Site:** https://iam-simplified.com/ · **Source:** `github.com/ponofinlayson-web/iag-site`
-  (single `index.html` + `assets/{css,js,img}`, deployed by Cloudflare Pages project `iag`)
+  (single `index.html` + `assets/{css,js,img}`, Cloudflare Pages, **git-connected to `main`**:
+  a merge to `main` builds and deploys production - no wrangler push needed)
 **Prepared:** 2026-12-22, after the v0.3.x hardening pass on `ponofinlayson-web/iag`
+**Executed against:** iag `main` d46ca53 (N = **363**), iag-site PR #2 -> `4a423d5`,
+  docs from iag `073cdbd` -> iag-docs PR #14 -> `e42a4ec`
+
+## 0. Execution record (2026-12-23)
+
+| Step | Result |
+|---|---|
+| §5.1 version | Option C: no version anywhere on the site; the footer reads `LEDGER · DEC 2026` |
+| §5.2 count | `363 backend tests green · Dec 2026` (hero) and `363` / `backend tests · Dec 2026` (proof cell). N from `pytest -q` on `main` d46ca53: `363 passed, 3 warnings in 187.27s (0:03:07)` |
+| §5.3 / §5.4 | `MIT-licensed self-host, no phoning home`; eyebrow `Self-hosted · Open source · MIT` |
+| §2 edits | lines 38 / 52 / 54 / 139 / 154 / 186 / 281 applied as specified |
+| Beyond §2 | line 213 `stateless JWTs` -> `stateless tokens` (the ratified ARCHITECTURE wording); line 149 FIG. 03 alt text (the re-captured screen has no risk column); line 83 `CSV-on-URL` dropped (no such connector exists - iag #24); ticker `● LIVE` -> `● SAMPLE` (random hashes, not a feed) |
+| §3 screenshots | `03-identities` and `05-entitlements` replaced with the 2026-12-23 re-captures; the other six were already byte-identical |
+| §6 step 8 | Chromium 1280x800 + 390x844: no console errors, `363` exactly twice, no stale strings, 8/8 images load, FIG. 05 caption computed style == FIG. 06, no mobile overflow |
+| §6 step 9 | iag-site PR #2 squash-merged -> `4a423d5`; Cloudflare built production from `main` within about 5 minutes |
+| §6 step 10 | docs published: iag-docs PR #14 -> `e42a4ec`, copied from `docs-site` (not `forge.py publish` - see below), MDX Prettier-formatted, alphanumeric stream equal to the export (25,216 chars) |
+| §7 live | iam-simplified.com HTML == `4a423d5` after EOL normalisation; live PNG sha256 == docs-site for 03 and 05; docs.iam-simplified.com/iag-admin: `363 tests`, `Appendix C`, `Add identity`, `not a JWT`, `upload-only` present; `CSV-on-URL` and 290/324/357/361 absent |
+| Order | site live about 02:35Z, docs about 02:50Z: roughly 15 minutes in which the site said 363 and the docs still said 290 |
+
+What the plan got wrong: (1) the Pages project **is** git-connected - Cloudflare's
+GitHub App leaves no repo webhook, which is why session 39 concluded otherwise;
+(2) `iag.pages.dev` is an unrelated third-party site ("IAG System"), and the
+account that authorised `wrangler login` on this machine (founder@iam-simplified.com)
+has **no** Pages projects - the project behind the apex has another name in
+another account, so a manual deploy needs that account (`G:\iag-test\deploy_site.ps1`);
+(3) `forge.py publish` would delete `.github/` and `LICENSE` from iag-docs - use
+`G:\iag-test\publish_docs.py` (copy + `prettier --write` + equality check) instead.
+
+Open for the owner: confirm the "Open-core" removal (§5.4) and the `● SAMPLE`
+relabel - both are one-line reverts in iag-site. iag-site PR #1 (night-ledger
+redesign) is still open and needs a rebase onto `4a423d5`.
+
+## Original plan (2026-12-22, kept as written)
 
 ---
 

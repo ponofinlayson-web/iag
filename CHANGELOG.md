@@ -20,6 +20,18 @@ All notable changes to IAG are documented here. Format follows
 
 ### Security
 
+- **Validation errors no longer echo the submitted value.** FastAPI's default
+  422 body carries `input` - the value that failed validation, or for a
+  missing field the whole request body. On a credential field that is the
+  credential itself: `POST /api/users` with a password under the minimum
+  length answered `"input": "<the password>"`, and `POST /api/auth/login`
+  without a password answered with the username that was sent - to any
+  client that logs response bodies. The `RequestValidationError` handler now
+  drops `input` from every non-SCIM 422; `type`, `loc`, `msg` and `ctx` are
+  unchanged, so the diagnosis a client needs is intact. SCIM paths keep
+  their 400 envelope byte for byte. Clients that read `input` from a 422
+  (none in this repository) must stop.
+
 - **Connector secrets are encrypted at rest** (`IAG_CONNECTOR_KEY`, Fernet,
   envelope `enc:v1:`). This reverses the 2026-08-20 decision recorded in
   migration 0004 ("plaintext by USER DECISION, D2 deferred"): the column

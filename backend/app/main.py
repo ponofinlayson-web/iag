@@ -103,7 +103,10 @@ async def scim_error_handler(request: Request, exc: ScimError) -> JSONResponse:
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError):
     """SCIM paths render 422s as 400 SCIM envelopes (protocol surface);
-    every other path keeps FastAPI's default response, byte-identical.
+    every other path keeps FastAPI's default response minus `input`.
+    `input` is the submitted value (for a missing field, the whole body): a
+    password that fails validation would come back verbatim to any client
+    that logs the body. `loc`/`msg`/`type`/`ctx` keep the diagnosis.
     Returns (never raises - a raise inside a handler escapes to the 500
     middleware, it does not re-enter this app's handlers)."""
     if request.url.path.startswith("/api/scim/"):
@@ -111,7 +114,14 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
         where = ".".join(str(p) for p in first.get("loc", []))
         envelope = ScimError(400, f"Invalid request body at {where}: {first.get('msg', 'validation error')}")
         return JSONResponse(status_code=envelope.status, content=envelope.envelope())
-    return await request_validation_exception_handler(request, exc)
+    response = await request_validation_exception_handler(request, exc)
+    detail = json.loads(response.body)["detail"]
+    for error in detail:
+        error.pop("input", None)
+    return JSONResponse(status_code=response.status_code, content={"detail": detail},
+                        background=response.background)
+
+
 @app.get("/api/health", tags=["system"])
 async def health():
     return {"status": "ok", "service": "iag-api", "version": "0.4.0"}

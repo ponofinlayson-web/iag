@@ -191,10 +191,48 @@ def _slug(profile: dict, slug: str | None) -> str:
     return slug
 
 
+def _write_proof_block(profile: dict, guide: str) -> dict:
+    """Rewrite the guide's managed proof line from the files on disk.
+
+    Only a profile that declares `proof` has a block; for such a profile a
+    missing block is an export error (never a silent skip - a skip would be
+    a way to publish without the proof). The number is computed by
+    proof.py from the manifest and the fixture, never typed.
+    """
+    if not profile.get("proof"):
+        return {"proof": None}
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import proof  # noqa: E402 - sibling module, loaded only when a profile needs it
+
+    # load_profile has already made output_dir absolute; proof.fixture is
+    # repo-relative like every other path in the profile.
+    repo = profile["git"]["repo"]
+    fixture_rel = (profile["proof"] or {}).get("fixture")
+    result = proof.compute_proof(profile["output_dir"],
+                                 _resolve(repo, fixture_rel) if fixture_rel else None)
+    line = proof.render(result)
+    raw = open(guide, encoding="utf-8").read()
+    pattern = re.escape(proof.START) + r".*?" + re.escape(proof.END)
+    match = re.search(pattern, raw, flags=re.S)
+    if not match:
+        raise proof.ProofError(f"{guide}: managed block missing; expected a line between "
+                               f"{proof.START} and {proof.END}")
+    new = raw[:match.start()] + f"{proof.START}{line}{proof.END}" + raw[match.end():]
+    changed = new != raw
+    if changed:
+        with open(guide, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(new)
+    return {"proof": result["proof"], "shots": result["shots"], "guide_changed": changed}
+
+
 def export_mintlify(profile: dict, slug: str | None = None) -> dict:
     site = profile["site_dir"]
     slug = _slug(profile, slug)
     guide, shots_dir = profile["guide_file"], profile["output_dir"]
+    try:
+        proof_report = _write_proof_block(profile, guide)
+    except Exception as exc:  # proof.ProofError, or OSError from a missing file
+        raise RuntimeError(f"screenshot proof refused: {exc}") from None
 
     os.makedirs(os.path.join(site, "screenshots"), exist_ok=True)  # ROOT, not public/
     copied = 0
@@ -216,7 +254,10 @@ def export_mintlify(profile: dict, slug: str | None = None) -> dict:
         f.write(_to_mdx(md, title,
                         f"{profile.get('name', 'project')} admin guide (validated)"))
     _merge_nav(site, slug, profile.get("docs_group", profile.get("name", "Projects")))
-    return {"site": site, "page": slug + ".mdx", "screenshots_copied": copied}
+    out = {"site": site, "page": slug + ".mdx", "screenshots_copied": copied}
+    if proof_report.get("proof"):
+        out["proof"] = proof_report
+    return out
 
 
 # ---------------------------------------------------------------- publish ---

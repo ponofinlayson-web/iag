@@ -39,7 +39,7 @@ All backend files exist and passed AST checks at write time:
 
 backend/app/core/settings.py — pydantic-settings, IAG_* env aliases,
   db_url_sync() conversion, validate_secrets() fail-fast
-backend/app/core/security.py — bcrypt (passlib) + scrypt fallback,
+backend/app/core/security.py — bcrypt directly + scrypt fallback,
   HMAC-signed session tokens (new_session_token / verify_session_token)
 backend/app/core/audit_service.py — append_audit() same-transaction append,
   verify_chain() full-chain walk; canonical_json in models/audit.py

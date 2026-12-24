@@ -350,7 +350,8 @@ async def run_pass(session_factory, fetch: FetchFn | None = None, settings=None)
         try:
             config = json.loads(source.connector_config or "{}")
             fetch_fn = fetch or _default_fetch(source)
-            snapshot = await fetch_fn(config, source.connector_secret or "")
+            from app.core import vault
+            snapshot = await fetch_fn(config, vault.open(source.connector_secret, vault.key_for(settings)))
             if len(snapshot.accounts) > settings.connector_max_rows:
                 raise ValueError(
                     f"snapshot rows {len(snapshot.accounts)} exceed "

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from app.core.audit_service import append_audit
+from app.core import vault
 from app.core.connectors import get_adapter
 from app.core.settings import Settings
 from app.core.sync_worker import enqueue_manual
@@ -467,7 +468,14 @@ async def put_connector(
     stored_config = _stored_config(s)
     config = {k: v for k, v in {**stored_config, **body.config}.items()
               if v is not None and v != ""}
-    secret = body.secret or s.connector_secret or ""
+    # `secret` is write-only and has no absent-vs-blank distinction (both
+    # arrive as ""): blank KEEPS the stored secret, only DELETE /connector
+    # clears it. The stored value is sealed, so the adapter validates the
+    # opened plaintext - a wrong/rotated key surfaces here as a 400.
+    try:
+        secret = body.secret or vault.open(s.connector_secret, vault.key_for(settings))
+    except (vault.ConnectorKeyError, ValueError) as exc:
+        raise HTTPException(400, str(exc))
     try:
         await asyncio.wait_for(
             asyncio.to_thread(adapter.validate, config, secret),
@@ -483,7 +491,7 @@ async def put_connector(
         raise HTTPException(400, f"connector validation failed: {exc}")
     s.connector_config = json.dumps(config)
     if body.secret:
-        s.connector_secret = body.secret
+        s.connector_secret = vault.seal(body.secret, vault.key_for(settings))
     if "sync_interval_minutes" in body.model_fields_set:
         s.sync_interval_minutes = body.sync_interval_minutes
         s.next_sync_at = utcnow() if body.sync_interval_minutes else None

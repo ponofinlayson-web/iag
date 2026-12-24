@@ -179,6 +179,9 @@ def test_cert_admin_403(client, admin_client):
     assert client.get("/api/auth/me").json()["must_change_password"] is True
     assert client.post("/api/auth/change-password", json={
         "current_password": "passw0rd1", "new_password": NEW_PW}).status_code == 200
+    # A password change ends every session of that login, the caller's
+    # included (Layout.tsx: "Changing your password signs you out").
+    assert _login_as(client, "u1", NEW_PW).status_code == 200
     assert client.get("/api/users").status_code == 403
     assert client.post("/api/users", json={
         "identity_id": ident2, "role": "reviewer", "password": "passw0rd1",
@@ -294,13 +297,17 @@ def test_reenabled_login_does_not_revive_old_sessions(admin_client):
     """The Users-tab path, same rule as the Identities tab: deactivation
     kills sessions for good, so when the login is later re-enabled a
     cookie issued before the deactivation stays dead and the person signs
-    in again (session_version, core/deactivation.py)."""
+    in again (session_version, core/deactivation.py). The change-password
+    step here only lifts the must-change gate; it ends this session too
+    (tests/test_session_revocation.py), so the sign-in under test is a
+    plain login on the new password."""
     ident = _identity(admin_client, employee_id="E-REV", username="revive")
     u = _make_user(admin_client, ident, password=NEW_PW)
     with TestClient(app) as mine:
         _login_as(mine, "revive", NEW_PW)
         assert mine.post("/api/auth/change-password", json={
             "current_password": NEW_PW, "new_password": "freshpass123"}).status_code == 200
+        assert _login_as(mine, "revive", "freshpass123").status_code == 200
         assert mine.get("/api/auth/me").status_code == 200
         assert admin_client.put(f"/api/users/{u['id']}/status", json={"is_active": False}).status_code == 200
         assert mine.get("/api/auth/me").status_code == 401  # dead at once

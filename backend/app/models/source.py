@@ -30,8 +30,11 @@ class DataSource(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
     # --- Feature 2: live connector config (migration 0004) ---
     connector_config: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON blob
-    # WARNING: plaintext by USER DECISION 2026-08-20 (D2 deferred to polish).
-    # Same trust boundary as .env SMTP creds; see SPECS/feature-2-connectors.md.
+    # Sealed at rest (task #3, 2026-12-24): `enc:v1:<fernet token>` under
+    # IAG_CONNECTOR_KEY (core/vault.py). Migration 0011 converted the rows
+    # that were plaintext by the 2026-08-20 decision; a value without the
+    # prefix is refused at read time, never read as a password. Never
+    # echoed: `_connector_block` exposes has_secret only.
     connector_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
     sync_interval_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     next_sync_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

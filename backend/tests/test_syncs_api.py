@@ -85,12 +85,31 @@ def test_put_connector_ldap_fail_fast_no_network(admin_client):
 
 
 def test_put_connector_empty_secret_keeps_existing(admin_client, tmp_path):
+    """`secret` is write-only and has NO absent-vs-blank distinction
+    (sources.py: ConnectorIn.secret defaults to "", so an absent key and
+    an explicit "" both arrive as ""): either keeps the stored secret -
+    and only DELETE /connector clears it. The column holds the sealed
+    form, so what is kept is the sealed value: identical bytes, no
+    re-seal, and nothing is decrypted on the write path."""
+    from app.core import vault
+
     sid = _make_source(admin_client)
     db = _upstream_db(tmp_path)
     r = admin_client.put(f"/api/sources/{sid}/connector", json={
         "config": _sql_config(db), "secret": "original",
     })
     assert r.status_code == 200, r.text
+    con = sqlite3.connect(admin_client.app.state.test_db_path)
+    try:
+        sealed = con.execute(
+            "SELECT connector_secret FROM data_sources WHERE id=?", (sid,)
+        ).fetchone()[0]
+    finally:
+        con.close()
+    assert sealed.startswith("enc:v1:") and "original" not in sealed
+    assert vault.open(sealed, vault.TEST_KEY) == "original"
+
+    # Second PUT with an explicit "" - the stored bytes must not move.
     r = admin_client.put(f"/api/sources/{sid}/connector", json={
         "config": _sql_config(db), "secret": "",
         "sync_interval_minutes": 60,
@@ -103,7 +122,7 @@ def test_put_connector_empty_secret_keeps_existing(admin_client, tmp_path):
         ).fetchone()[0]
     finally:
         con.close()
-    assert secret == "original"
+    assert secret == sealed  # identical bytes: kept, not re-sealed, not decrypted
 
 
 def test_post_sync_then_409_while_inflight(admin_client, tmp_path):

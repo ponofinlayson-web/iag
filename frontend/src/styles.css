@@ -55,7 +55,7 @@ a { color: var(--accent); }
 .nav { display: flex; gap: 4px; flex: 1; }
 .navlink {
   padding: 6px 12px; border-radius: 6px; color: var(--muted);
-  text-decoration: none; font-size: 14px;
+  text-decoration: none; font-size: 13px; white-space: nowrap;
 }
 .navlink:hover { color: var(--text); background: var(--panel-2); }
 .navlink.active { color: var(--accent); background: var(--accent-soft); font-weight: 600; }

@@ -6,7 +6,51 @@ All notable changes to IAG are documented here. Format follows
 
 ## [Unreleased]
 
-Nothing yet.
+### Security
+
+- **Connector secrets are encrypted at rest** (`IAG_CONNECTOR_KEY`, Fernet,
+  envelope `enc:v1:`). This reverses the 2026-08-20 decision recorded in
+  migration 0004 ("plaintext by USER DECISION, D2 deferred"): REQUIREMENTS
+  §5 item 3 (connector credentials never stored in plaintext) now holds.
+  The column held plaintext from 0.3.0 until this release; migration
+  **0011** seals every stored value with the key the migrate container runs
+  under, is idempotent (already-sealed rows are left byte-for-byte alone),
+  and refuses to run without a valid key. The app **never falls back to
+  plaintext at read time**: a non-`enc:` value is refused with the fix in
+  the message (`alembic upgrade head`) and at most the first four
+  characters of the value, so a deployment that skipped the migrate
+  container fails loudly, not quietly. `IAG_CONNECTOR_KEY` is required in
+  every environment — development included; the app refuses to start
+  without it, and `docker compose config` refuses to render. `gen_env.py`
+  generates one; `.env.example` and the admin guide (§3, §6, §8.7 lost-key
+  runbook) document it. Maintenance commands, keys from the environment
+  only: `python -m app.core.vault rotate | decrypt-all | generate-key`.
+  Proof: `backend/scripts/_check_0011.py` (0010 volume with plaintext →
+  sealed, re-run idempotent, refuses without a key). Tests: `test_vault.py`,
+  and the raw-column assertions in `test_syncs_api.py` (the stored value is
+  `enc:v1:` and opens back; a PUT with an empty `secret` keeps the sealed
+  bytes unchanged — the secret is write-only and has no absent-vs-blank
+  distinction; only `DELETE /connector` clears it).
+- **A credential change ends every session of that login.** A password
+  change (self-service) signs out the caller and every other device; an
+  admin reset signs out the target. Mechanism: the existing
+  `session_version` bump (`core/deactivation.py`) that deactivation already
+  used — no second writer, no server-side store. A *failed* change does not
+  bump (it counts toward lockout as before). The UI already promised it
+  (Layout.tsx: "Changing your password signs you out"); tests in
+  `test_session_revocation.py`. Existing tests that changed a password and
+  kept using the same cookie now sign in again on the new password.
+
+### Fixed
+
+- Nav links no longer wrap mid-label (`white-space: nowrap`, 13px): the
+  13-link `system_admin` nav renders every link on one 27px line at 1440
+  and 1280 (measured with the built stylesheet in headless Chromium).
+  **Known limit, measured:** the full header (brand + 13 links + user box)
+  needs ~1438px, so at 1280 it overflows by ~158px; the one-line header
+  is a 1440px feature. Shrinking link padding to 8px still leaves it 54px
+  over, so 1280 needs a layout decision (overflow menu or shorter labels),
+  not a CSS nudge — open, see TASKS #3 notes.
 
 ## [0.4.0] - 2026-12-24
 

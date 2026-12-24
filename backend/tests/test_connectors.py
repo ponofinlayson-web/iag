@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.core import vault  # noqa: E402
 from app.core.connectors import (  # noqa: E402
     EntraAdapter,
     LdapAdapter,
@@ -414,7 +415,7 @@ def test_connector_block_echoes_config_not_secret(admin_client, worker_session):
                     "base_dn": "dc=example,dc=com",
                     "bind_dn": "cn=svc,dc=example,dc=com",
                 })
-                src.connector_secret = "supersecret"
+                src.connector_secret = vault.seal("supersecret", vault.TEST_KEY)
                 await s.commit()
 
     asyncio.run(configure())
@@ -454,7 +455,7 @@ def test_connector_put_merges_absent_keys_keeps_stored(admin_client, worker_sess
                     "bind_dn": "cn=svc,dc=example,dc=com",
                     "filter": "(objectClass=person)",
                 })
-                src.connector_secret = "stored-secret"
+                src.connector_secret = vault.seal("stored-secret", vault.TEST_KEY)
                 await s.commit()
 
     asyncio.run(seed())
@@ -509,7 +510,7 @@ def test_connector_put_blank_string_clears_field(admin_client, worker_session, m
                     "base_dn": "dc=example,dc=com",
                     "bind_dn": "cn=svc,dc=example,dc=com",
                 })
-                src.connector_secret = "stored-secret"
+                src.connector_secret = vault.seal("stored-secret", vault.TEST_KEY)
                 await s.commit()
 
     asyncio.run(seed())

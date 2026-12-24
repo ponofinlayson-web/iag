@@ -235,6 +235,11 @@ async def reset_password(user_id: int, body: PasswordReset, db: DbSession, user:
     u = await _get_or_404(db, user_id)
     u.password_hash = hash_password(body.password)
     u.must_change_password = True
+    # The reset exists to evict whoever holds the old password - and
+    # whoever holds a cookie issued under it. Every session of the target
+    # dies at its next request; the target signs in with the temporary
+    # password and is gated by must_change_password as before.
+    revoke_sessions(u)
     await append_audit(
         db,
         actor_id=user.id,

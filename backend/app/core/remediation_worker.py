@@ -166,8 +166,9 @@ async def _deliver_enforce(db, action: RemediationAction, settings) -> str:
             "needs a configured ldap/entra/sql source"
         )
     target = snapshot.get("target") or "remove_entitlement"
+    from app.core import vault
     result = await enforce_against_source(
-        source.source_type, config, source.connector_secret or "",
+        source.source_type, config, vault.open(source.connector_secret, vault.key_for(settings)),
         snapshot, target,
     )
     return f"target={target}; {result}"

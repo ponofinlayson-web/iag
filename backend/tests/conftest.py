@@ -1,5 +1,10 @@
 """Test fixtures: per-test SQLite DB with auto-seeded admin, session override."""
 from __future__ import annotations
+import os
+# Before app.main imports Settings: the suite must run as env=test everywhere,
+# not only where the shell exports it (ci.yml does; a bare `pytest` does not).
+# test = fixed connector key + no worker loops + dev-style cookie flags.
+os.environ.setdefault("IAG_ENV", "test")
 import uuid
 import pytest
 from fastapi.testclient import TestClient

@@ -202,6 +202,13 @@ All notable changes to IAG are documented here. Format follows
 
 ### Docs
 
+- Frozen contract wording corrected with the user's approval (2026-12-23,
+  recorded in HANDOFF Q8): `ARCHITECTURE.md` (resilience contract item 2,
+  request flow item 3) and `REQUIREMENTS.md` (§4 Auth, §5 Security) said
+  sessions were JWTs; they are signed stateless tokens
+  (`base64url(payload).hmac_sha256`) carrying the login's session version,
+  in an httpOnly cookie. Behaviour unchanged - only the description was
+  wrong.
 - Documentation accuracy pass (2026-12-23). The guide called sessions JWTs;
   they are HMAC-signed stateless tokens that carry the login's session
   version. Its validation header and the new Appendix C cover the

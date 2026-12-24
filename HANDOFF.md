@@ -381,6 +381,10 @@ Q2 (decision): "Open-core" on the marketing site implies a proprietary
 Q3 (publishing, needs explicit go-ahead): forge capture -> export ->
    publish for docs.iam-simplified.com, then the iag-site refresh per
    docs/marketing-site-refresh-plan.md. Both are release acts.
+   Q3 update (2026-12-23): the docs publish is DECIDED - as the first act
+   after PR #23 merges (see Q8). The iag-site (marketing) refresh is still
+   plan-only (docs/marketing-site-refresh-plan.md) and still needs its own
+   go-ahead.
 Q4 (polish, cosmetic): nav items "SoD Rules" and "API Keys" wrap to two
    lines at 1440px, making the top bar uneven. Layout.tsx.
 Q5 (product gap, NOT a bug — needs a decision): one Account carries exactly
@@ -470,14 +474,18 @@ Q8 (documentation accuracy audit, 2026-12-23 - user: "Is all documentation
      (no pwsh here) and writes a BOM - strip it (docs/_evidence.json has
      none).
 
-   PROPOSED frozen-doc wording (do NOT apply without the user's OK):
-   ARCHITECTURE.md:24 "Sessions are signed stateless JWTs," -> "Sessions
-   are signed stateless tokens (base64url(payload).hmac_sha256 carrying
-   the login's session_version),"; ARCHITECTURE.md:60 "sets an httpOnly
-   JWT cookie" -> "sets an httpOnly signed session cookie";
-   REQUIREMENTS.md:72 "JWT in httpOnly cookie" -> "signed stateless token
-   in httpOnly cookie"; REQUIREMENTS.md:106 "signed JWTs in httpOnly
-   cookies" -> "signed stateless tokens in httpOnly cookies".
+   FROZEN-DOC WORDING - RATIFIED AND APPLIED (2026-12-23, user: "1. Apply
+   2. After the merge"): ARCHITECTURE.md resilience contract item 2 and
+   request flow item 3, REQUIREMENTS.md 4 (Auth) and 5 (Security) now say
+   signed stateless tokens (base64url(payload).hmac_sha256 carrying the
+   login's session_version) in an httpOnly cookie - not JWTs. Description
+   only; no behaviour change. This is the ratified amendment record for
+   the frozen docs (they carry no amendment log of their own).
+   PUBLISHING - DECIDED (same reply): docs.iam-simplified.com is updated
+   AFTER PR #23 merges - `forge.py publish` (or commit + push of the
+   G:\iag-docs mirror, which is current and byte-identical to docs-site)
+   as the first act after the merge; rebuild 8090 from main at the same
+   time. Do not publish before the merge.
 
 DECISION STILL RATIFIED (2026-08-24): v0.3.0 tag STAYS on 779fe8e.
 Do NOT delete/retag. Remote tag untouched. Post-tag commits untagged.

@@ -21,10 +21,11 @@ Browser -> nginx (LB, no DB creds, no writes)
 1. Single writer of truth. Postgres is the only durable state. If the DB
    container dies, the app degrades to errors; data survives in the volume.
 2. Stateless replicas. No local file storage on any app replica. Uploads
-   land in the DB as bytes + metadata. Sessions are signed stateless JWTs,
-   so any replica can validate any session. Kill any replica mid-request:
-   worst case that request fails and is retried on a survivor; nothing is
-   half-written thanks to transactional boundaries.
+   land in the DB as bytes + metadata. Sessions are signed stateless tokens
+   (base64url(payload).hmac_sha256 carrying the login's session_version - not
+   JWTs, no session store), so any replica can validate any session. Kill
+   any replica mid-request: worst case that request fails and is retried on
+   a survivor; nothing is half-written thanks to transactional boundaries.
 3. Migration authority. Only iag-migrate runs Alembic. App replicas wait
    for a healthy DB but never alter the schema.
 4. Write-path invariant. If all three app replicas are down, nginx returns
@@ -57,8 +58,8 @@ Dockerfile            multi-stage: node build then python runtime
 ## Request flow
 1. Browser loads the SPA from nginx (static files served by nginx directly).
 2. SPA calls /api/* same-origin through nginx to the app replicas.
-3. POST /api/auth/login sets an httpOnly JWT cookie; all other API routes
-   require a valid session plus role checks.
+3. POST /api/auth/login sets an httpOnly signed session cookie; all other
+   API routes require a valid session plus role checks.
 4. Write endpoints execute in one transaction: change + audit entry commit
    together or not at all.
 5. Exports stream CSV straight from the DB.

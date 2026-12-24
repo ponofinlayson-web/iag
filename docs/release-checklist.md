@@ -18,8 +18,9 @@ request or `HANDOFF.md` - no remembered numbers. `X.Y.Z` is the new version,
       `## [Unreleased]` on top. CI, docs tooling and version-surface changes
       go under `### Changed (release and pipeline)`.
 - [ ] `git grep -nE "\bP\.Q\.R\b" -- ':!CHANGELOG.md' ':!HANDOFF.md' ':!SPECS' ':!docs-site' ':!docs/_evidence.json' ':!docs/marketing-site-refresh-plan.md'`
-      leaves only history: the validation appendices' health rows and
-      sentences that name the previous release ("P.Q.R added ...").
+      leaves only history: the validation appendices' health rows (and
+      nothing else - a `\b` before the digit also excludes prose such as
+      "vP.Q.R added ...").
 - [ ] Regenerate the docs export after the guide changes:
       `python scripts/docs-forge/forge.py export scripts/docs-forge/profiles/iag.json`
       (rewrites `docs-site/iag-admin.mdx`; the publish step takes it from

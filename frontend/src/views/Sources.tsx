@@ -312,14 +312,46 @@ function BulkCell({ source }: { source: Source }) {
   );
 }
 
-const CONNECTOR_FIELDS: Record<string, { key: string; label: string; placeholder?: string }[]> = {
+type ConnectorField = {
+  key: string;
+  label: string;
+  placeholder?: string;
+  /** select = fixed choices; datalist = free text with suggestions; unset = plain input */
+  type?: "select" | "datalist";
+  options?: { value: string; label: string }[];
+};
+
+const CONNECTOR_FIELDS: Record<string, ConnectorField[]> = {
   ldap: [
     { key: "url", label: "Server URL", placeholder: "ldap://dc01.corp:389" },
-    { key: "base_dn", label: "Base DN", placeholder: "dc=corp,dc=example,dc=com" },
-    { key: "bind_dn", label: "Bind DN (optional)", placeholder: "cn=svc-iag,ou=svc,dc=corp,dc=example,dc=com" },
-    { key: "filter", label: "Search filter (optional)", placeholder: "(objectClass=person)" },
-    { key: "account_attr", label: "Account attribute (optional)", placeholder: "sAMAccountName" },
+    { key: "base_dn", label: "Base DN (the DN to search)", placeholder: "dc=corp,dc=example,dc=com" },
+    {
+      key: "scope",
+      label: "Search scope",
+      type: "select",
+      options: [
+        { value: "subtree", label: "Base DN and everything below it" },
+        { value: "one", label: "Direct children of the Base DN only" },
+        { value: "base", label: "Only the object at the Base DN" },
+      ],
+    },
+    {
+      key: "object_class",
+      label: "Object class (default person; * = any entry; comma-separate several)",
+      type: "datalist",
+      placeholder: "person",
+      options: [
+        { value: "person", label: "person - Active Directory users" },
+        { value: "user", label: "user" },
+        { value: "posixAccount", label: "posixAccount - OpenLDAP / 389ds / glauth" },
+        { value: "inetOrgPerson", label: "inetOrgPerson" },
+        { value: "*", label: "* - any entry (use a DN that holds only accounts)" },
+      ],
+    },
+    { key: "bind_dn", label: "Bind DN (optional; this account is never imported)", placeholder: "cn=svc-iag,ou=svc,dc=corp,dc=example,dc=com" },
+    { key: "account_attr", label: "Account attribute (optional; falls back to uid, userPrincipalName, mail)", placeholder: "sAMAccountName" },
     { key: "entitlements_attr", label: "Entitlements attribute (optional)", placeholder: "memberOf" },
+    { key: "filter", label: "Advanced: custom LDAP filter (overrides object class)", placeholder: "(objectClass=person)" },
   ],
   entra: [
     { key: "tenant_id", label: "Tenant ID" },
@@ -393,11 +425,34 @@ function ConnectorPanel({
         {fields.map((f) => (
           <label key={f.key}>
             {f.label}
-            <input
-              value={config[f.key] ?? ""}
-              onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })}
-              placeholder={f.placeholder ?? ""}
-            />
+            {f.type === "select" ? (
+              <select
+                value={config[f.key] ?? f.options?.[0]?.value ?? ""}
+                onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })}
+              >
+                {f.options?.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                value={config[f.key] ?? ""}
+                onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })}
+                placeholder={f.placeholder ?? ""}
+                list={f.type === "datalist" ? `connector-${f.key}` : undefined}
+              />
+            )}
+            {f.type === "datalist" && (
+              <datalist id={`connector-${f.key}`}>
+                {f.options?.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </datalist>
+            )}
           </label>
         ))}
         <label>
@@ -418,6 +473,12 @@ function ConnectorPanel({
         Saving runs a live validation (bind / token / LIMIT 1 query) before anything is stored. The server stores the
         secret; it is never returned by the API.
       </p>
+      {source.source_type === "ldap" && (
+        <p className="muted">
+          The Base DN is searched with the chosen scope for the chosen object class. Entries without an account attribute
+          (containers, groups) and the bind account itself are never imported; each run records how many were skipped.
+        </p>
+      )}
       <div className="actions">
         <button onClick={() => void save()} disabled={busy}>
           {busy ? "Validating." : "Validate & save"}
@@ -486,7 +547,7 @@ function RunHistory({ sourceId, setError }: { sourceId: number; setError: (s: st
                 <td>{r.finished_at ?? "-"}</td>
                 <td>
                   {r.stats
-                    ? `+${r.stats.accounts_created ?? 0} acc / ${r.stats.entitlements_created ?? 0} ent / miss ${r.stats.missing_from_snapshot ?? 0}`
+                    ? `${r.stats.accounts_fetched ?? "?"} fetched / +${r.stats.accounts_created ?? 0} acc / ${r.stats.accounts_updated ?? 0} upd / ${r.stats.entitlements_created ?? 0} ent / ${r.stats.identities_linked ?? 0} linked / miss ${r.stats.missing_from_snapshot ?? 0} / skip ${r.stats.entries_skipped ?? 0}`
                     : "-"}
                 </td>
                 <td className="muted">{r.error ?? ""}</td>

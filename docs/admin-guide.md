@@ -2,9 +2,17 @@
 
 > **About this document.** This guide documents the *current state* of IAG as
 > actually verified — not as designed. Every screenshot is a real capture from
-> the running application, and every claim marked **[V]** was validated live in
-> the session dated 2026-08-26. The validation evidence is summarized in
-> [Appendix A](#appendix-a--validation-evidence-2026-08-26).
+> the running application (the Identities, Users, Sources and Entitlements
+> screens from 2026-12-23, the rest from the 2026-08-28 capture run), and
+> every claim marked **[V]** was
+> validated live in the session dated 2026-08-26, in the 2026-12-22
+> re-validation (the source editing, password and connector passages and
+> Appendix B), or in the 2026-12-23 session (identity and user management,
+> deactivation and sessions, Appendix C). The validation evidence is
+> summarized in
+> [Appendix A](#appendix-a--validation-evidence-2026-08-26),
+> [Appendix B](#appendix-b--validation-evidence-2026-12-22) and
+> [Appendix C](#appendix-c--validation-evidence-2026-12-23).
 
 ---
 
@@ -34,7 +42,9 @@
 8. [Operational runbook](#8-operational-runbook)
 9. [Troubleshooting](#9-troubleshooting)
 10. [Appendix A — Validation evidence (2026-08-26)](#appendix-a--validation-evidence-2026-08-26)
-11. [Where to read more](#11-where-to-read-more)
+11. [Appendix B — Validation evidence (2026-12-22)](#appendix-b--validation-evidence-2026-12-22)
+12. [Appendix C — Validation evidence (2026-12-23)](#appendix-c--validation-evidence-2026-12-23)
+13. [Where to read more](#13-where-to-read-more)
 
 ---
 
@@ -79,11 +89,12 @@ Browser -> nginx (LB; no DB creds, no writes)
 | Tests | pytest + httpx (SQLite) | no Docker needed for the suite |
 
 **The resilience contract [V]:** Postgres is the only durable state; replicas
-are stateless (signed JWT sessions — any replica validates any session); only
-the migrate container touches schema; if all replicas are down, nginx returns
-502 and nothing writes; the audit chain is append-only and hash-chained; and
-fault tolerance is *tested, not assumed* — `scripts/smoke.sh` kills a replica
-mid-service and expects continued service plus a still-valid chain. This was
+are stateless (signed, stateless session cookies — any replica validates any
+session, no session store); only the migrate container touches schema; if all
+replicas are down, nginx returns 502 and nothing writes; the audit chain is
+append-only and hash-chained; and fault tolerance is *tested, not assumed* —
+`scripts/smoke.sh` kills a replica mid-service and expects continued service
+plus a still-valid chain. This was
 re-verified live (see Appendix A).
 
 Optional `connectors` compose profile adds `glauth` (read-only LDAP for sync
@@ -119,8 +130,12 @@ and network. The original stack keeps running untouched **[V]**.
 
 All screenshots below are live captures from v0.3.0 with real proof data
 loaded (identities, sources, connectors, campaigns, remediation actions,
-e-mails, audit history). Navigation is the header bar; the theme toggle sits
-at its right end.
+e-mails, audit history). They come from the 2026-08-28 capture run, except
+the Identities, Users, Sources and Entitlements screens, re-captured on
+2026-12-23 from the current build (Identities and Users gained local
+create/edit). The two runs used different data sets, so the counters they
+show belong to the capture stacks, not to a fresh install. Navigation is the
+header bar; the theme toggle sits at its right end.
 
 ### 4.1 Dashboard
 
@@ -128,14 +143,60 @@ Portfolio counters and your personal workload at a glance.
 
 ![Dashboard](screenshots/02-dashboard.png)
 
-Current validated instance: **10 identities · 24 accounts · 11 unlinked · 11
-privileged · 8 active campaigns · 31 pending reviews** **[V]**.
+The capture shows the 2026-08-26 validated instance: **10 identities · 24
+accounts · 11 unlinked · 11 privileged · 8 active campaigns · 31 pending
+reviews** **[V]** (the 2026-12-23 instance: Appendix C).
 
 ### 4.2 Identities
 
 The people directory: employee IDs, usernames, e-mail, department, manager,
-active flag. Create/update via modals; CSV import upserts; CSV export
-streams. A manager-cycle guard rejects circular reporting lines.
+active flag. CSV import upserts by employee ID; CSV export streams. A
+manager-cycle guard rejects circular reporting lines. A CSV row whose
+username or e-mail clashes, or whose manager would close a cycle, is
+reported on its own line and skipped - the rest of the file imports.
+`system_admin` and `certification_admin` can write here; every other role
+reads.
+
+- **Add identity** creates a person locally. Employee ID is required;
+  username is the login name; username and e-mail must be unique. Local
+  people carry the provenance flag **Source: manual**; people from a sync
+  or a CSV import are listed alongside them (Source column).
+- **Edit** changes any field. The manager is picked by typeahead (people
+  cannot be their own manager); a typed-but-unpicked name blocks saving
+  instead of silently clearing the stored manager. The employee ID can be
+  renamed (it must stay unique). Every save is audited with a
+  field-by-field before/after diff (`identity_updated`, `changes`), so a
+  renamed login name or a new manager can be reconstructed from the trail.
+  **[V]**
+- **Deactivate, don't delete.** Deactivating keeps the record and the audit
+  trail, disables the person's login (if any) in the same step, and ends
+  their live session on the next request. Inactive people stay listed
+  (Status column) so they can be reactivated; reactivating does *not*
+  re-enable the login - do that in Users. You cannot deactivate or delete
+  your own identity.
+- **Off means off, whichever path.** The same cascade runs from the API
+  (`PUT /api/identities/{id}` with `is_active: false`) and from SCIM
+  (`active: false` or DELETE). Each disabled login gets its own
+  `user_status_changed` row (`via: identity_deactivated`), and sessions
+  end for good: re-enabling a login later does not revive a cookie issued
+  before the deactivation - the person signs in again. **[V]**
+- **API note: `PUT` replaces the whole record.** Any field the body
+  omits is cleared (username, e-mail, manager, department, ...) - send
+  the full record, as the screen does. One exception: an omitted
+  `is_active` leaves the status as it is, so an edit can never reactivate
+  someone by accident. Only an explicit `is_active: true` does. **[V]**
+- **Who can act on whom.** `certification_admin` manages any person's
+  record - including a `system_admin`'s - and can therefore disable that
+  login. That is a denial-of-service exposure, not an escalation (Users,
+  roles and API keys stay `system_admin`-only). Two `system_admin`
+  identities can deactivate each other - and so can a
+  `certification_admin`, the last one included - and the last active
+  `system_admin` has no self-service recovery. Keep a second
+  `system_admin`, and treat `certification_admin` as the privileged role
+  it is.
+- **Delete is for mistakes only.** A person with a login or linked accounts
+  answers 409, and the dialog offers *Deactivate instead*. A person with
+  neither is removed and audited (`identity_deleted`).
 
 ![Identities](screenshots/03-identities.png)
 
@@ -154,6 +215,27 @@ configuration, manual **Sync now**, sync history, and account linking
 > linking access to identities is a separate, explicit step (bulk-link or
 > CSV import). This is by design; the "Unlinked accounts" counter surfaces
 > the work remaining. **[V]**
+
+**Editing a source.** Source metadata is editable after creation — name,
+description, type, owner, and the active flag — via `PUT /api/sources/{id}`.
+Keys absent from the request keep their stored value, so a partial update
+cannot silently wipe a field; a blank `description` or `owner_employee_id`
+clears it. Retyping a source that still holds connector config or a connector
+secret is refused (409) — both are adapter-specific; clear the connector first with
+`DELETE /api/sources/{id}/connector`. **[V]**
+
+The owner is returned on both the list and detail responses, because it
+drives `source_owner` reviewer resolution: if a source has no owner **with a
+login account**, preview reports every one of its accounts as skipped
+("source has no owner with a login"), and starting it creates no reviews.
+**[V]** for the message and the skip path (read from the campaign preview code);
+the 2026-12-22 live run used a source whose owner had a login (`skipped=0`,
+Appendix B), so the no-owner case itself was not exercised live.
+
+**Upload semantics.** One account carries exactly one entitlement reference
+(REQUIREMENTS 3.3), so a snapshot that repeats an account value necessarily
+supersedes the earlier row — the last row wins. The upload response reports
+`entitlements_superseded` so that drop is visible instead of silent. **[V]**
 
 ### 4.4 Entitlements
 
@@ -226,10 +308,24 @@ keys).
 
 ### 4.10 Users
 
-In-app user administration (system_admin): create users against identities,
-assign roles, activate/deactivate, trigger password resets. Login lockout
-after `IAG_MAX_LOGIN_ATTEMPTS` failed attempts for
+In-app user administration (system_admin): create users, assign roles,
+activate/deactivate, trigger password resets. Login lockout after
+`IAG_MAX_LOGIN_ATTEMPTS` failed attempts for
 `IAG_LOCKOUT_DURATION_MINUTES`.
+
+`Add user` has two modes. **Existing identity** picks a person from a sync,
+a CSV import or the Identities tab; the picker marks people who already
+have a login. **New person** creates someone who is in no feed yet:
+employee ID and username (login name) are required, and the identity
+(Source: manual) plus the login are created server-side in one
+transaction - a duplicate employee ID, username or e-mail answers 409 and
+writes nothing. A login is never created for an inactive person. The
+initial password is generated, shown once, and must be changed at first
+login.
+
+Deactivating a login here ends its sessions for good: when it is
+re-enabled, a browser still holding an older cookie is sent to the sign-in
+page again rather than picked up where it left off. **[V]**
 
 ![Users](screenshots/11-users.png)
 
@@ -278,20 +374,57 @@ persists. Both were walked live **[V]**.
 | auditor | Read-only: campaigns, reviews, audit logs, reports |
 | report_viewer | Read-only dashboards and campaign reports |
 
-Sessions are signed stateless JWTs (httpOnly cookie); API keys present a
-Bearer principal with the same role chokes.
+Sessions are stateless signed tokens in an httpOnly cookie —
+`base64url(payload).hmac_sha256`, not a JWT and with no server-side session
+store, so any replica can verify a session. The payload carries the login's
+`session_version`; a cookie whose version no longer matches the login is
+refused (401). Deactivating a login, or any later status change, bumps that
+version, so an old cookie never comes back to life (§4.10). API keys present
+a Bearer principal with the same role chokes.
+
+**Password changes are enforced server-side.** When an administrator creates
+or resets a login, `must_change_password` is set. The SPA gates on it, and
+the API enforces it too: a must-change session may only call
+`/api/auth/me`, `/api/auth/logout`, and `/api/auth/change-password`.
+Every other route returns `403 {"detail": "Password change required"}`, so a
+temporary password cannot keep working through scripts or a reused session.
+The change itself has teeth: re-submitting the current password is refused
+(`400`, the flag stays set), and wrong `current_password` attempts count
+toward the same lockout as login (`423` while locked). **[V]**
 
 ## 6. Connectors and sync
 
 - **CSV upload** — natural-key entitlement upsert; simplest path to a
   populated catalog.
-- **LDAP/AD** — bind + search validated live at config save (PUT runs a real
-  probe); sync normalizes posixAccount users and groups.
+- **LDAP/AD** — DN-first search: the Base DN is searched with a scope
+  (subtree by default, one level, or the Base DN's own object only) for an
+  object class — `person` by default (Active Directory users),
+  `posixAccount` for OpenLDAP-style directories, `*` for every entry under
+  a DN that holds only accounts, or several classes comma-separated. No
+  filter syntax is needed; a custom LDAP filter remains as an advanced
+  override. The account value is the configured attribute (`sAMAccountName`
+  by default) falling back to `uid`, `userPrincipalName`, `mail`; entries
+  that have none of these (containers, groups) and the bind account itself
+  are never imported. Each run records `accounts_fetched` and
+  `entries_skipped` (shown in run history), so a search that matched no
+  accounts is visible instead of a clean "done". Saving runs the real bind
+  and a one-entry search with your filter and scope, so a bad scope, class
+  or filter is refused at write time.
 - **Entra ID** — group writes for enforcement; no local tenant is required
   for sync-only use.
 - **SQL** — admin-supplied query; validation runs `LIMIT 1` for real; secrets
   are stored separately from the URL (`$SECRET` placeholder).
 - **CSV-on-URL** — scheduled re-pull.
+
+**Connector lifecycle.** `PUT /api/sources/{id}/connector` merges config
+(keys absent from the request keep their stored value; blank clears) and
+validates it live before saving. `DELETE /api/sources/{id}/connector` clears
+config, secret, and schedule in one audited step (`source_connector_cleared`)
+. Blanking every config key through `PUT` also empties the config, but the
+secret stays; a source cannot change type until config **and** secret are both
+gone, so `DELETE` is the way to detach. It is not a cancel: a sync run that
+already claimed the source finishes with the config it loaded; only the next
+run is prevented. **[V]**
 
 Sync workers run inside app replicas (never a separate writer) on
 `IAG_CONNECTOR_POLL_SECONDS`; stuck runs are reclaimed after
@@ -308,7 +441,11 @@ until then; audits record nothing). Point your IdP at
 `/api/scim/v2/Users` with `Authorization: Bearer <token>`. Supported:
 create/list(+filters)/PATCH(incl. `active`)/DELETE per RFC 7644. The IdP's
 `externalId` is the join key — pick a stable one (UPN/employee number), or
-records split. The token shows once; rotation revokes instantly.
+records split. The token shows once; rotation revokes instantly. Turning a
+person off through SCIM (`active: false`, or DELETE) also disables their
+login(s) - one `user_status_changed` row per login, actor `scim` - exactly
+like the Identities tab; turning the person back on does not restore the
+login. **[V]**
 
 **Enforcement rules** — action `enforce` with target `remove_entitlement`
 (entitlement name must match the directory group name) or `disable_account`.
@@ -333,7 +470,7 @@ curl -fsS -b jar.txt http://localhost:8090/api/audit/verify
 ```bash
 cd backend && uv sync
 IAG_ENV=test IAG_SECRET_KEY=test-secret-key-0123456789abcdef0123456789abcdef \
-  uv run pytest tests/ -q        # 290 tests, SQLite, no Docker needed [V]
+  uv run pytest tests/ -q        # 363 tests, SQLite, no Docker needed [V]
 ```
 
 ### 8.3 Fault-tolerance smoke
@@ -454,7 +591,78 @@ Fixes contributed during validation (cherry-pickable): env-overridable
 container names in six live scripts; `live_remediation_check` contract fix +
 binds; `smoke.test.sh`; this guide.
 
-## 11. Where to read more
+## 11. Appendix B — Validation evidence (2026-12-22)
+
+Environment: local dev stack (compose project `iag`) on port 8090, Windows
+host, seeded with a synthetic 30-identity / 3-source / 40-account dataset.
+
+| Check | Result |
+| --- | --- |
+| Backend suite (pytest, SQLite) | **324/324 passed** (290 prior + 34 regression tests) |
+| Stack boot | `iag-db` healthy → migrate exited → 3× app healthy → nginx 8090 |
+| Health | `{"status":"ok","service":"iag-api","version":"0.3.0"}` |
+| Audit chain | `{"valid":true,"entries":121}` after a full campaign workflow |
+| Dashboard counters | 31 identities · 40 accounts · 0 unlinked · 19 privileged |
+| Source upload (duplicate account values) | 23 accounts, 17 entitlements, `entitlements_superseded: 5` — no 500 |
+| Reviewer resolution (`source_owner`) | preview `in_scope=40, will_create=40, skipped=0` |
+| Review decisions | revoke-without-comment → 400; revoke + bulk approve → 23/40 decided |
+| Authorization matrix | API key read 200 · write 403 · keys-manage-keys 403 · revoked 401 · anonymous 401 |
+| Must-change gate | 403 on every non-auth route until the password is changed |
+| Password-change rules | same password → 400 with the flag intact; five wrong `current_password` → 423; counters reset on a successful change |
+| Connector retype with a leftover secret | blanking every key empties the config but keeps the secret → retype still 409 until `DELETE …/connector` |
+| Connector lifecycle | retype while configured → 409; `DELETE …/connector` → retype 200; cleared source reports `configured: false` |
+| UI walkthrough (real browser) | all 15 routes render with zero console errors and zero failed API calls |
+| RBAC in the UI | reviewer sees Dashboard + Reviews only; forbidden routes render a bare 403 with no nav shell |
+
+Fixes contributed during validation:
+
+- **CSV snapshot upload returned HTTP 500 on any real directory extract.**
+  New `Account` rows were queued without a flush, so a second row for the same
+  `account_value` passed the existence check and violated
+  `uq_account_per_source` at commit. A real extract repeats accounts constantly.
+- **`PUT /api/sources/{id}` was missing** — sources had Create/Read/Delete but
+  no Update, so an owner could only be chosen at creation and never corrected.
+- **A source's owner was write-only** — neither list nor detail returned it,
+  which made `source_owner` reviewer resolution hard to diagnose.
+- **`must_change_password` was a UI-only gate.** The API never enforced it, so
+  an administrator's temporary password worked indefinitely via direct calls.
+- **Retyping a connected source was a dead end.** The 409 said "clear the
+  connector config first", but nothing could: `PUT …/connector` merges and
+  always stores a non-empty JSON string (even `{}`), which the guard read as
+  "configured". `DELETE /api/sources/{id}/connector` now exists, and the guard
+  tests parsed emptiness instead of string truthiness.
+- **A forced password change could be satisfied with the same password.**
+  `change-password` never compared new against current, so the temporary
+  password could be made permanent; wrong `current_password` guesses also
+  did not count toward lockout. Both fixed.
+
+## 12. Appendix C — Validation evidence (2026-12-23)
+
+Environment: comparison stack (compose project `iag-test`, port 8091) built
+from the branch, with migration `0010` (login session version) applied to a
+clone of the dev database; the UI walkthrough ran on a throwaway stack from
+the same image with a fresh database. Figures are copied from tool output.
+
+| Check | Result |
+| --- | --- |
+| Backend suite (pytest, SQLite) | **363/363 passed** (324 prior + 39 regression tests) |
+| Migration `0010` | fresh SQLite, an existing SQLite volume and the PostgreSQL clone all migrate; every login starts at version 0 |
+| UI walkthrough (Playwright, Chromium, real clicks) | **22/22 acts** — sign-in; add, edit, deactivate, reactivate and delete an identity (manager typeahead, duplicate 409 in the dialog); new person with a login, taken username 409, forced password change; live session revoked, old cookie dead after re-enable; delete dialog focuses Cancel; own identity protected; `certification_admin` scope |
+| API calls during the walkthrough | the only non-2xx responses are the expected 401 / 403 / 409 of the guard acts |
+| Stack boot | migrate exited → 3× app healthy → nginx 8091 |
+| Health | `{"status":"ok","service":"iag-api","version":"0.3.0"}` |
+| Dashboard counters | 31 identities · 45 accounts · 5 unlinked · 19 privileged · 2 active campaigns · 0 pending reviews |
+| Audit chain | `{"valid":true,"entries":177}` |
+| API keys / users | 3 / 5 |
+| Screenshots | `03-identities.png`, `04-sources.png`, `05-entitlements.png` and `11-users.png` re-captured from this build (`docs-forge capture --only`); the other 13 are unchanged since 2026-08-28. A full capture was taken and reviewed frame by frame: this clone's thinner campaign, review and SoD data made those pages (empty queue, no rules) less illustrative than the 2026-08 frames of the same, unchanged screens |
+
+Fixes contributed during validation are listed under `[Unreleased]` in
+`CHANGELOG.md`: one deactivation cascade that also ends sessions for good
+(migration `0010`), the CSV import row report and per-row flush, 409 instead
+of 500 on duplicates and races, and a linear-time e-mail shape check
+(CodeQL).
+
+## 13. Where to read more
 
 - `README.md` — getting running
 - `REQUIREMENTS.md` — domain rules, roles, invariants (the contract)

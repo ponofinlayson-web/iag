@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import apikeys as keyfns
-from app.core.security import verify_session_token
+from app.core.security import session_version_of, verify_session_token
 from app.core.settings import Settings
 from app.db import get_db
 from app.models.apikey import ApiKey
@@ -35,6 +35,30 @@ Principal = User | ApiKeyPrincipal
 def get_settings() -> Settings:
     return _settings
 
+# Endpoints a must-change session may still reach.
+_PASSWORD_CHANGE_ALLOWED = frozenset({
+    "/api/auth/me", "/api/auth/logout", "/api/auth/change-password"})
+
+
+def _route_path(request: Request) -> str:
+    """Request path with the root_path prefix removed.
+
+    Routing matches on the stripped path; `request.url.path` is the raw one.
+    Under a non-empty root_path an exact allow-list on the raw path would
+    never match and would lock the user out of /api/auth/me itself.
+    Strip only when the remainder is empty or starts a new segment, so a
+    root_path of "/" (or one with a trailing slash) cannot turn
+    "/api/auth/me" into "api/auth/me" -- the same lockout by another route.
+    """
+    path = request.url.path
+    root = request.scope.get("root_path") or ""
+    if root and path.startswith(root):
+        rest = path[len(root):]
+        if rest == "" or rest.startswith("/"):
+            return rest
+    return path
+
+
 async def get_current_user(
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -47,8 +71,22 @@ async def get_current_user(
     if payload is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
     user = await db.get(User, int(payload["sub"]))
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or not (user.identity and user.identity.is_active):
+        # A deactivated person loses access on the next request, whichever
+        # path deactivated them (Identities tab, SCIM, API) - even when a
+        # login row was left active.
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
+    if session_version_of(payload) != (user.session_version or 0):
+        # Issued before the login was deactivated. Re-enabling the login
+        # does not bring this cookie back: sign in again.
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
+    if user.must_change_password:
+        # An admin-set password is a temporary credential. The SPA gates on
+        # this flag, but a UI gate is advisory only: without this check the
+        # temporary password keeps working indefinitely for anyone who skips
+        # the UI (curl, a script, a reused session).
+        if _route_path(request) not in _PASSWORD_CHANGE_ALLOWED:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Password change required")
     return user
 
 async def _resolve_api_key(
@@ -58,8 +96,9 @@ async def _resolve_api_key(
     # endpoint that exists or will exist.
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "API keys are read-only")
-    # Choke 2: a leaked key must never be able to mint friends.
-    if request.url.path.startswith("/api/api-keys"):
+    # Choke 2: a leaked key must never be able to mint friends. Same
+    # root_path-safe comparison as the must-change allow-list.
+    if _route_path(request).startswith("/api/api-keys"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "API keys cannot manage API keys")
     parsed = keyfns.parse_key(presented)
     if parsed is None:

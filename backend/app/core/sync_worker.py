@@ -46,6 +46,10 @@ class AccountRecord:
 class SyncSnapshot:
     accounts: list[AccountRecord] = field(default_factory=list)
     entitlement_column: str = "entitlement"
+    # Entries the adapter saw but did not turn into accounts (LDAP: the
+    # bind account, containers/groups in a wildcard search). Reported in
+    # the run stats so a broad search that matches nothing is visible.
+    entries_skipped: int = 0
 
 
 FetchFn = Callable[[dict, str], Awaitable[SyncSnapshot]]
@@ -181,6 +185,10 @@ async def _apply_snapshot(
     counts["missing_from_snapshot"] = len(
         {a.account_value for a in existing} - snap_values
     )
+    # What the adapter actually delivered - a run that fetched nothing
+    # against a populated source must be visible in run history.
+    counts["accounts_fetched"] = len(merged)
+    counts["entries_skipped"] = snapshot.entries_skipped
 
     ent_cache: dict[str, Entitlement] = {}
     column = (snapshot.entitlement_column or "entitlement").strip() or "entitlement"

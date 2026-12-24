@@ -1,7 +1,7 @@
 """docs-forge: capture -> evidence -> export -> publish/(commit).
 
 CLI: forge.py run <profile.json> [--skip ...] [--commit] [--publish]
-     forge.py capture <profile.json> [--base-url URL]
+     forge.py capture <profile.json> [--base-url URL] [--only shot-name ...]
      forge.py export <profile.json> [--slug name]
      forge.py publish <profile.json>
 
@@ -60,7 +60,12 @@ def _password(profile: dict) -> str:
     raise SystemExit(f"no {spec['key']} in {spec['env_file']}")
 
 
-def capture(profile: dict, base_override: str | None = None) -> dict:
+def capture(profile: dict, base_override: str | None = None,
+            only: list[str] | None = None) -> dict:
+    """Screenshot every shot in the profile - or, with `only`, just the named
+    ones. The manifest is rebuilt from the files on disk either way, so a
+    partial refresh (the screens that changed since the last run) keeps the
+    other shots and their hashes; the report records what was re-captured."""
     from playwright.sync_api import sync_playwright
 
     base = base_override or profile["base_url"]
@@ -68,6 +73,16 @@ def capture(profile: dict, base_override: str | None = None) -> dict:
     os.makedirs(out, exist_ok=True)
     w, h = profile.get("viewport", [1280, 800])
     login, sel = profile.get("login") or {}, (profile.get("login") or {}).get("selectors", {})
+    names = {s["name"] for s in profile.get("shots", [])} | {profile.get("theme", {}).get("name")}
+    wanted = None
+    if only:
+        unknown = sorted(set(only) - names)
+        if unknown:
+            raise SystemExit(f"--only names not in the profile: {unknown}; known: {sorted(n for n in names if n)}")
+        wanted = set(only)
+
+    def due(shot: dict) -> bool:
+        return wanted is None or shot.get("name") in wanted
 
     def shoot(page, name: str) -> None:
         page.wait_for_timeout(1200)
@@ -77,7 +92,7 @@ def capture(profile: dict, base_override: str | None = None) -> dict:
         browser = p.chromium.launch()
         page = browser.new_context(viewport={"width": w, "height": h}).new_page()
         for shot in profile["shots"]:
-            if shot.get("pre_auth"):
+            if shot.get("pre_auth") and due(shot):
                 page.goto(base + shot["path"], wait_until="domcontentloaded")
                 shoot(page, shot["name"])
         if login:
@@ -88,11 +103,11 @@ def capture(profile: dict, base_override: str | None = None) -> dict:
             page.wait_for_selector(login.get("success", "nav"), timeout=20000)
             page.wait_for_timeout(800)
         for shot in profile["shots"]:
-            if not shot.get("pre_auth"):
+            if not shot.get("pre_auth") and due(shot):
                 page.goto(base + shot["path"], wait_until="domcontentloaded")
                 shoot(page, shot["name"])
         theme = profile.get("theme")
-        if theme:
+        if theme and (wanted is None or theme["name"] in wanted):
             page.goto(base + theme.get("path", "/"), wait_until="domcontentloaded")
             page.wait_for_timeout(600)
             page.locator(theme["selector"]).first.click()
@@ -117,6 +132,8 @@ def capture(profile: dict, base_override: str | None = None) -> dict:
     report = {"generated": datetime.now().isoformat(timespec="seconds"),
               "base": base, "shots": manifest,
               "ok": not problems, "problems": problems}
+    if wanted is not None:
+        report["recaptured"] = sorted(wanted)
     with open(os.path.join(out, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(report, f, indent=1)
     return report
@@ -155,8 +172,9 @@ def _merge_nav(site: str, slug: str, group: str) -> None:
     if tab is None:
         tab = {"group": group, "pages": []}
         nav.append(tab)
-    if slug not in tab["pages"]:
-        tab["pages"].append(slug)
+    if slug in tab["pages"]:
+        return  # nothing to merge: leave the file (and its hand formatting) alone
+    tab["pages"].append(slug)
     with open(cfg, "w", encoding="utf-8") as f:
         json.dump(mint, f, indent=2, ensure_ascii=False)
         f.write("\n")
@@ -255,7 +273,7 @@ def run(args: argparse.Namespace) -> int:
               "generated": datetime.now().isoformat(timespec="seconds")}
 
     if "capture" not in skip and profile.get("shots"):
-        m = capture(profile, args.base_url)
+        m = capture(profile, args.base_url, args.only)
         report["capture"] = {"ok": m["ok"], "shots": len(m["shots"]),
                              "problems": m["problems"]}
         if not m["ok"]:
@@ -293,6 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--skip", action="append",
                    choices=["capture", "evidence", "export", "commit"])
     r.add_argument("--base-url")
+    r.add_argument("--only", action="append", help="capture only these shot names (refresh)")
     r.add_argument("--slug")
     r.add_argument("--commit", action="store_true")
     r.add_argument("--publish", action="store_true")
@@ -300,7 +319,8 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("capture", help="screenshots only (writes manifest.json)")
     c.add_argument("profile")
     c.add_argument("--base-url")
-    c.set_defaults(fn=lambda a: (_print(capture(load_profile(a.profile), a.base_url)), 0)[1])
+    c.add_argument("--only", action="append", help="capture only these shot names (refresh)")
+    c.set_defaults(fn=lambda a: (_print(capture(load_profile(a.profile), a.base_url, a.only)), 0)[1])
     e = sub.add_parser("export", help="Mintlify export only")
     e.add_argument("profile")
     e.add_argument("--slug")

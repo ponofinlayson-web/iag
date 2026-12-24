@@ -10,9 +10,13 @@ Config keys (JSON blob in DataSource.connector_config; secret lives in
 connector_secret — plaintext by user decision 2026-08-20):
 
 - ldap:  url (ldap://host:389 | ldaps://...), base_dn, bind_dn (opt),
-         filter (default "(objectClass=person)"), account_attr (default
-         sAMAccountName), entitlements_attr (default memberOf; DN CN
-         component becomes the entitlement name).
+         scope (subtree [default] | one | base), object_class (default
+         person; "*" = every entry; comma-separated = any of them), filter
+         (advanced raw LDAP filter; overrides object_class), account_attr
+         (default sAMAccountName, falling back to uid, userPrincipalName,
+         mail - an entry with none of them is not an account and is
+         skipped, as is the bind account itself), entitlements_attr
+         (default memberOf; DN CN component becomes the entitlement name).
 - entra: tenant_id, client_id (secret = client secret). Paginated
          /users + per-user transitiveMemberOf groups -> entitlements.
          Token is client-credentials, cached in-process.
@@ -91,6 +95,12 @@ def _dn_to_name(dn: str) -> str:
     return (m.group(1) if m else (dn or "").strip()).strip()
 
 
+def _norm_dn(dn: str) -> str:
+    """DN equality for the bind-account check: case-insensitive, spaces
+    around RDN separators ignored."""
+    return ",".join(p.strip() for p in (dn or "").split(",")).lower()
+
+
 def _ldap_base(config: dict) -> str:
     base = (config.get("base_dn") or config.get("base") or "").strip()
     if not base:
@@ -100,19 +110,65 @@ def _ldap_base(config: dict) -> str:
     return base
 
 
+# Scope names accepted in config -> canonical name. ldap3's numeric
+# constants (BASE/LEVEL/SUBTREE) are resolved where the search is issued.
+LDAP_SCOPES = {"subtree": "subtree", "sub": "subtree", "one": "one",
+               "onelevel": "one", "level": "one", "base": "base"}
+LDAP_DEFAULT_OBJECT_CLASS = "person"
+# objectClass values are descriptors or OIDs; anything else is a filter
+# injection attempt, not a class name.
+_OBJECT_CLASS_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]*$")
+
+
+def _ldap_scope(config: dict) -> str:
+    raw = (config.get("scope") or "subtree").strip().lower()
+    try:
+        return LDAP_SCOPES[raw]
+    except KeyError:
+        raise ValueError(
+            f"ldap scope must be one of subtree, one, base (got {raw!r})"
+        ) from None
+
+
+def _ldap_filter(config: dict) -> str:
+    """Advanced custom filter wins; otherwise (objectClass=<class>) for the
+    configured object_class ("*" = every entry, comma-separated = any of).
+    Unset means `person`, the AD-safe default (AD groups and computers
+    carry sAMAccountName too, so "any entry" over a domain root would
+    import them)."""
+    custom = (config.get("filter") or "").strip()
+    if custom:
+        return custom
+    raw = (config.get("object_class") or "").strip() or LDAP_DEFAULT_OBJECT_CLASS
+    classes = [c.strip() for c in raw.split(",") if c.strip()]
+    if "*" in classes:
+        return "(objectClass=*)"
+    for c in classes:
+        if not _OBJECT_CLASS_RE.match(c):
+            raise ValueError(f"ldap object_class is not a valid class name: {c!r}")
+    if len(classes) == 1:
+        return f"(objectClass={classes[0]})"
+    return "(|" + "".join(f"(objectClass={c})" for c in classes) + ")"
+
+
 def _ldap_fetch_sync(config: dict, secret: str, timeout: float) -> SyncSnapshot:
+    from ldap3 import BASE, LEVEL, SUBTREE
+
     base = _ldap_base(config)
-    search_filter = config.get("filter") or "(objectClass=person)"
+    search_filter = _ldap_filter(config)
+    scope = {"base": BASE, "one": LEVEL, "subtree": SUBTREE}[_ldap_scope(config)]
     account_attr = config.get("account_attr") or "sAMAccountName"
     ents_attr = (config.get("entitlements_attr") or "memberOf").lower()
+    bind_dn = _norm_dn(config.get("bind_dn") or "")
     conn = _ldap_connect(config, secret, timeout)
     accounts: list[AccountRecord] = []
+    skipped = 0
     try:
         cookie = None
         pages = 0
         while True:
             conn.search(
-                base, search_filter,
+                base, search_filter, search_scope=scope,
                 # memberOf (and friends) are operational attrs: '*' alone
                 # never returns them, and entitlement sync reads memberOf
                 attributes=["*", "memberOf"],
@@ -120,11 +176,21 @@ def _ldap_fetch_sync(config: dict, secret: str, timeout: float) -> SyncSnapshot:
             )
             page_len = len(conn.entries)
             for entry in conn.entries:
+                # The bind account is a credential, never an identity.
+                if bind_dn and _norm_dn(entry.entry_dn) == bind_dn:
+                    skipped += 1
+                    continue
                 attrs = entry.entry_attributes_as_dict
+                # uid sits ahead of UPN/mail so posix-style directories
+                # yield "eng1" rather than "eng1@corp.example.com" even
+                # when account_attr is left at its AD default.
                 value = _first_value(
-                    attrs, account_attr, "userPrincipalName", "mail",
-                ) or entry.entry_dn
-                if not value.strip():
+                    attrs, account_attr, "uid", "userPrincipalName", "mail",
+                )
+                if not value:
+                    # Containers / groups returned by a broad search:
+                    # not accounts. Counted, never imported under their DN.
+                    skipped += 1
                     continue
                 lower_attrs = {k.lower(): v for k, v in attrs.items()}
                 raw_groups = lower_attrs.get(ents_attr) or []
@@ -149,28 +215,40 @@ def _ldap_fetch_sync(config: dict, secret: str, timeout: float) -> SyncSnapshot:
                 raise ValueError("ldap paging exceeded 1000 pages; aborting")
     finally:
         conn.unbind()
-    return SyncSnapshot(accounts=accounts)
+    return SyncSnapshot(accounts=accounts, entries_skipped=skipped)
 
 
 def _ldap_validate(config: dict, secret: str) -> None:
+    """Fail-fast at config-save time: config shape, then a real bind, then a
+    one-entry search with the *configured* filter and scope - so a bad
+    scope, object class or custom filter is refused at write time, not at
+    03:00 in the worker."""
+    from ldap3 import BASE, LEVEL, SUBTREE
+
     base = _ldap_base(config)
+    search_filter = _ldap_filter(config)
+    scope = {"base": BASE, "one": LEVEL, "subtree": SUBTREE}[_ldap_scope(config)]
     conn = None
     try:
         conn = _ldap_connect(config, secret, _timeout(config))
+    except Exception as exc:  # noqa: BLE001 - surface any wire error as 400-able
+        raise ValueError(f"ldap connect failed: {type(exc).__name__}: {exc}") from exc
+    try:
         conn.search(
-            base, "(objectClass=*)", attributes=["objectClass"], size_limit=1,
+            base, search_filter, search_scope=scope,
+            attributes=["objectClass"], size_limit=1,
         )
         # result 4 (sizeLimitExceeded) is expected here: the probe asks
         # for 1 entry on purpose, and real directories (unlike the test
         # mock) report the truncation instead of silently returning 0.
         if conn.result.get("result") not in (0, 4):
             raise ValueError(
-                f"ldap base search failed: {conn.result.get('description')}"
+                f"ldap search failed: {conn.result.get('description')}"
             )
     except ValueError:
         raise
-    except Exception as exc:  # noqa: BLE001 - surface any wire error as 400-able
-        raise ValueError(f"ldap connect failed: {type(exc).__name__}: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001 - bad filter syntax, timeouts, ...
+        raise ValueError(f"ldap search failed: {type(exc).__name__}: {exc}") from exc
     finally:
         if conn is not None:
             conn.unbind()

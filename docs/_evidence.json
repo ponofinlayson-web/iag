@@ -1,28 +1,28 @@
 {
-  "generated": "2026-08-28 16:09 -06:00",
-  "base": "http://localhost:8091",
-  "health": {
-    "status": "ok",
-    "service": "iag-api",
-    "version": "0.3.0"
-  },
-  "dashboard": {
-    "identities": 10,
-    "accounts": 24,
-    "unlinked_accounts": 11,
-    "privileged_accounts": 11,
-    "active_campaigns": 8,
-    "my_pending_reviews": 31
-  },
-  "audit_verify": {
-    "valid": true,
-    "entries": 183,
-    "head": "f99abae4be5c24c719dd2ca7b46fde7a712c280137cf7eeb5e48e848857913ab"
-  },
-  "campaigns": {
-    "statuses": "active=8 cancelled=1 completed=1",
-    "count": 10
-  },
-  "api_keys": 3,
-  "users": 1
+    "generated":  "2026-12-23 18:36 -07:00",
+    "base":  "http://localhost:8091",
+    "health":  {
+                   "status":  "ok",
+                   "service":  "iag-api",
+                   "version":  "0.3.0"
+               },
+    "dashboard":  {
+                      "identities":  31,
+                      "accounts":  45,
+                      "unlinked_accounts":  5,
+                      "privileged_accounts":  19,
+                      "active_campaigns":  2,
+                      "my_pending_reviews":  0
+                  },
+    "audit_verify":  {
+                         "valid":  true,
+                         "entries":  177,
+                         "head":  "1b740ed89171a447a1afac2c848f2ba98ff00559fa81ecbf4eef24489174451c"
+                     },
+    "campaigns":  {
+                      "count":  2,
+                      "statuses":  "active=2"
+                  },
+    "api_keys":  3,
+    "users":  5
 }

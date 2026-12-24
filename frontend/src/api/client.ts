@@ -30,6 +30,8 @@ export interface Identity {
   department: string | null;
   job_title: string | null;
   manager_id: number | null;
+  /** Resolved server-side: the manager's employee_id (what PUT takes). */
+  manager_employee_id: string | null;
   is_active: boolean;
   source: string | null;
 }
@@ -306,7 +308,10 @@ export interface UserRow {
 }
 
 export interface UserCreateInput {
-  identity_id: number;
+  /** Existing person. Exactly one of identity_id / identity. */
+  identity_id?: number;
+  /** New person: a manual identity (source "manual") created together with the login. */
+  identity?: IdentityInput;
   role: Role;
   password: string;
 }
@@ -470,7 +475,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let detail = res.statusText;
     try {
       const body = await res.json();
-      detail = body.detail ?? JSON.stringify(body);
+      const d = body.detail;
+      // FastAPI validation errors arrive as a list ({loc, msg}); one readable
+      // line per field instead of "[object Object]".
+      detail = Array.isArray(d)
+        ? d.map((item: { loc?: unknown[]; msg?: string }) =>
+            `${(item.loc ?? []).filter((part) => part !== "body").join(".")}: ${item.msg ?? "invalid"}`,
+          ).join("; ")
+        : (d ?? JSON.stringify(body));
     } catch {
       /* non-JSON error body */
     }
@@ -539,16 +551,24 @@ export const api = {
       }),
   },
   identities: {
-    list: (params: { q?: string; department?: string; page?: number; page_size?: number }) =>
-      request<Paged<Identity>>(`/api/identities?${toQuery(params)}`),
+    /** include_inactive: the Identities screen shows deactivated people too
+     *  (so they can be reactivated); typeaheads keep the active-only default. */
+    list: (params: {
+      q?: string;
+      department?: string;
+      page?: number;
+      page_size?: number;
+      include_inactive?: boolean;
+    }) => request<Paged<Identity>>(`/api/identities?${toQuery(params)}`),
     get: (id: number) => request<Identity>(`/api/identities/${id}`),
+    /** Creates a local identity (source "manual"); returns the stored row. */
     create: (input: IdentityInput) =>
-      request<{ id: number }>("/api/identities", {
+      request<Identity>("/api/identities", {
         method: "POST",
         body: JSON.stringify(input),
       }),
     update: (id: number, input: IdentityInput) =>
-      request<{ ok: boolean }>(`/api/identities/${id}`, {
+      request<Identity>(`/api/identities/${id}`, {
         method: "PUT",
         body: JSON.stringify(input),
       }),

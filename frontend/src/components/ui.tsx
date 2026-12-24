@@ -14,11 +14,15 @@ export function Modal({
   onClose,
   children,
   wide,
+  initialFocus = "first",
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  /** Which focusable element gets focus on open. Confirmation dialogs pass
+   *  "last" (Cancel) so Enter never confirms a destructive action. */
+  initialFocus?: "first" | "last";
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -28,8 +32,11 @@ export function Modal({
     const prev = document.activeElement as HTMLElement | null;
     const node = ref.current;
     if (node) {
-      const first = node.querySelector<HTMLElement>(FOCUSABLE);
-      (first ?? node).focus();
+      const items = Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => !el.hasAttribute("disabled") && el.offsetParent !== null,
+      );
+      const target = initialFocus === "last" ? items[items.length - 1] : items[0];
+      (target ?? node).focus();
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
@@ -99,13 +106,18 @@ export function Typeahead({
   onSelect,
   onTextChange,
   placeholder,
+  initial,
 }: {
   lookup: (q: string) => Promise<TypeaheadItem[]>;
   onSelect: (item: TypeaheadItem | null) => void;
   onTextChange?: (text: string) => void;
   placeholder?: string;
+  /** Pre-selected item for edit forms: shown as the initial text. The
+   *  parent already holds the value, so onSelect is NOT fired on mount;
+   *  editing the text clears the selection like any other. */
+  initial?: TypeaheadItem;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initial?.label ?? "");
   const [items, setItems] = useState<TypeaheadItem[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);

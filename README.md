@@ -14,6 +14,10 @@ for getting running.
 - **Identity ingestion** — CSV uploads and live connectors (LDAP/AD, Microsoft
   Entra ID, SQL, CSV-on-URL) normalize accounts and access into a stable
   entitlement catalog. Re-syncs refresh; they never duplicate.
+- **Identity and user administration** — add people by hand in Identities or
+  with a login in one step in Users, edit them with a field-by-field audit
+  diff, import CSV with a per-row report, and deactivate instead of delete:
+  deactivation disables the login and ends live sessions.
 - **Certification campaigns** — scope by source, department, privilege, or
   orphaned accounts; reviewers resolve each access review to approve or revoke;
   campaigns auto-complete at 100% decided.
@@ -110,14 +114,16 @@ tested, not assumed).
 
 - [REQUIREMENTS.md](REQUIREMENTS.md) — domain rules, roles, invariants
 - [ARCHITECTURE.md](ARCHITECTURE.md) — stack, topology, resilience contract
-- [docs/admin-guide.md](docs/admin-guide.md) — SCIM provisioning, enforcement
-  rules, troubleshooting
+- [docs/admin-guide.md](docs/admin-guide.md) — validated administrator guide:
+  every screen, roles, connectors, SCIM provisioning, enforcement, runbook,
+  troubleshooting
 - [SPECS/](SPECS/) — per-feature design specs (connectors, remediation,
   API keys, risk/reports/SIEM, SCIM/enforcement)
 - [CONTRIBUTING.md](.github/CONTRIBUTING.md) — dev setup, tests, PR conventions
 - [SECURITY.md](SECURITY.md) — how to report vulnerabilities
 - Public docs: [docs.iam-simplified.com](https://docs.iam-simplified.com) —
-  validated current-state administrator guide
+  the published copy of the administrator guide; the in-repo guide is the
+  source of truth and can be newer between publishes
 
 ## Status
 

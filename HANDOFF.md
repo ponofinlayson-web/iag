@@ -366,21 +366,131 @@ carries it — user ruled: leave it, no rewrite.
 
 ### NEXT (in order), fresh chat each:
 
-NOTHING BLOCKING. The v0.3.0 release is sealed: features 1-7 built,
-T1-T6 release tasks all closed, tag symmetric local+remote. What
-remains is optional polish / backlog, user's call on priority:
+STATUS 2026-12-22: P1 and P2 below were ALREADY DONE when re-tested
+(see session 36). They are kept for history but are NOT open work.
+P3 was closed in 2026-08 (connector PUT merge semantics). The list is
+empty of real work; what follows is genuinely new.
 
-P1 (T5 finding 1, cosmetic): hide the page shell on 403 — reviewer
-direct-navigating /risk sees shell + "Insufficient role" notice +
-"No snapshots" empty state. Backend correct; nav correct. Same
-pattern as the /users 403 page. Small frontend fix.
-P2 (T5 finding 2, candidate feature): must_change_password has no
-self-service UI — POST /api/auth/change-password exists, nothing
-surfaces it, login does not force redirect. t5_browser keeps using
-the admin-reset password. Design + build a change-password flow.
-P3 (backlog, old): connector config panel remounts empty + PUT
-replace-semantics (session-22 polish item 1 — echo stored config,
-consider merge-not-replace).
+Q1 (decision, blocks marketing refresh): version string. Site says v0.3.0;
+   last tag is v0.3.0, and CHANGELOG already records an UNTAGGED [0.3.1]
+   (2026-08-29), so the real choice is 0.3.2 / 0.4.0 / drop it. See
+   docs/marketing-site-refresh-plan.md §5.1 (reviewed and corrected in
+   session 37: Option A is 0.3.2; Option C drops the version only).
+Q2 (decision): "Open-core" on the marketing site implies a proprietary
+   edition that does not exist in this repo. Keep or drop?
+Q3 (publishing, needs explicit go-ahead): forge capture -> export ->
+   publish for docs.iam-simplified.com, then the iag-site refresh per
+   docs/marketing-site-refresh-plan.md. Both are release acts.
+   Q3 update (2026-12-23): the docs publish is DECIDED - as the first act
+   after PR #23 merges (see Q8). The iag-site (marketing) refresh is still
+   plan-only (docs/marketing-site-refresh-plan.md) and still needs its own
+   go-ahead.
+Q4 (polish, cosmetic): nav items "SoD Rules" and "API Keys" wrap to two
+   lines at 1440px, making the top bar uneven. Layout.tsx.
+Q5 (product gap, NOT a bug — needs a decision): one Account carries exactly
+   one Entitlement reference (REQUIREMENTS 3.3), so a CSV snapshot can only
+   express one entitlement per account. Upload now reports
+   entitlements_superseded instead of silently dropping, but the model still
+   cannot represent "this account has 5 entitlements". Fixing it properly
+   means a junction table + migration + a re-litigated REQUIREMENTS 3.3.
+   Do NOT do this casually.
+Q6 (push - authorised 2026-12-23: "have OpenHands review and implement any
+   feedback which improves the finished product. Then push the PR"):
+   branch `hardening/upload-crash-source-update-auth-gate` PUSHED, PR #23 - https://github.com/ponofinlayson-web/iag/pull/23.
+   Commits (code: 01bca34, aa0e7e1, 9bdc6f4, 91bad78, 0f060e9 - LDAP
+   DN-first search, f5cfcfa - local identity/user creation, 1d4adc0 -
+   review round 5 fixes, 3d3f905 - verification-pass fixes, af101e3 -
+   CodeQL ReDoS fix + length caps, b777a25 - docs accuracy pass; the rest
+   are docs/handoff - see `git log main..HEAD`), 363 tests green. Review
+   trail: OpenHands 3 passes + 2 verification passes for the hardening
+   commits; PASS G (backend/security) + PASS H (frontend/UX) for f5cfcfa,
+   every finding implemented in 1d4adc0; PASS I verification of that
+   commit: 1 blocker (CSV import update rows were not flushed under autoflush=False, so later duplicate/cycle checks read stale state) + 5 should-fix (PUT e-mail rule only on change, bump on re-enable, PUT race 409, reveal-dialog error, guide wording), all fixed in 3d3f905 - 361 tests (replies in
+   G:\projects\scratch\iag-review\replies). gh CLI v2.106.1
+   IS installed (C:\Program Files\GitHub CLI - not on PATH, see session
+   38). The iag-docs clone has an uncommitted iag-admin.mdx mirror; do not
+   commit/publish it without the go-ahead in Q3. Stacks: 8090 still runs
+   the OLD build and the OLD schema (0010 not applied there) - rebuild it
+   from the branch after the PR merges; 8091 = this branch on the cloned
+   DB (0010 applied, nobody logged out); 8092 (throwaway UI stack) is torn
+   down, the Playwright venv stays (the user asked for it).
+Q7 (engineering follow-ups the review deferred - "deferrable for push, not
+   for release): (a) IntegrityError -> rollback + 409 helper for the
+   SELECT-then-write races (create/update source name, concurrent uploads
+   to one source, SCIM settings cold-start seed) and `catalog_id` allocated
+   from a sequence/max(id) instead of count()+1 (REQUIREMENTS 3.4 pins
+   catalog ids unique); (b) machine-readable `code` on the must-change 403
+   (API-shape decision); (c) a password change does not invalidate other
+   sessions (stateless HMAC tokens; a `pwd_ver` claim would close it); (d) the S4
+   audit of db.add()+same-request SELECT paths given autoflush=False
+   (sync_worker, identities import, campaigns start are unaudited).
+   Q7 update (2026-12-23, after 1d4adc0 + 3d3f905): (a) CLOSED for
+   identities / users / the CSV import (`_flush_or_409` in
+   routers/identities.py, used by users.py; PUT commit guarded too) - the
+   source-name, concurrent-upload and SCIM-settings races remain, and the
+   SCIM router's create/PUT/PATCH still flush/commit bare (race = 500, not
+   a SCIM 409 envelope); (c) deactivation now revokes sessions for good
+   (`users.session_version` + cookie claim `ver`, migration 0010) - a
+   password change still leaves other sessions alive; bumping the version
+   in change-password / reset-password would close it (one line each + a
+   test).
+Q8 (documentation accuracy audit, 2026-12-23 - user: "Is all documentation
+   (both GitHub and docs.iam-simplified.com/introduction) accurate to the
+   current-state?"): AUDITED; in-repo fixes pushed (b777a25); the live
+   site is NOT yet updated (publishing waits for the Q3 go-ahead).
+   - Live site served main (122530e): v0.3.0, "290 tests", "Create/update
+     via modals" (a UI that build did not have), none of this branch's
+     guide additions. The G:\iag-docs mirror now holds the current page
+     (iag-admin.mdx + 03/11 screenshots + manifest, byte-identical to
+     docs-site, UNCOMMITTED - `forge.py publish` or a manual commit+push
+     publishes it; recommend right after PR #23 merges, since the page
+     describes unreleased behaviour). GitHub main shows the same old
+     content until the PR merges.
+   - Branch fixes: guide/MDX said sessions are "JWT" (they are
+     base64url(payload).hmac tokens with a `ver` claim) - fixed; frozen
+     ARCHITECTURE.md (lines 24, 60) and REQUIREMENTS.md (lines 72, 106)
+     still say JWT - proposed wording below, NEEDS the user's decision.
+     CONTRIBUTING + AGENTS carried "290 tests" -> both now point at guide
+     8.2 (single source). README: identity/user administration bullet,
+     public docs = the published copy (can lag). Guide header names the
+     2026-12-23 session; new Appendix C (363 tests, Playwright 22/22 on
+     af101e3, migration 0010, stack figures from collect-evidence.ps1);
+     03-identities / 04-sources / 05-entitlements / 11-users re-captured
+     from the af101e3 build with the new `forge.py capture --only`; the
+     other 13 are unchanged since 2026-08-28 - a FULL capture was taken
+     and reviewed frame by frame (G:\iag-test\shots-full, profile
+     forge-full.json): this clone has thin campaign/review/SoD data (empty
+     review queue, no SoD rules, 0 pending reviews, API keys all revoked,
+     audit page 1 = our own logins), so the 2026-08 frames stay for those
+     unchanged screens. `forge export` no longer rewrites docs.json when
+     the nav is unchanged.
+   - CodeQL on PR #23 had a NEW high alert nobody had seen (the earlier
+     "no CI checks configured" note was wrong - CI runs; CodeQL's check
+     was failing): polynomial ReDoS in the e-mail shape check
+     (identities.py; both quantified runs ate '.', 1.6 s CPU for a 32 KB
+     value, unbounded field). Fixed in af101e3: unambiguous pattern + \Z
+     (trailing newline no longer passes), IdentityIn length caps mirroring
+     the columns (e-mail 254 -> 422 instead of a Postgres flush error),
+     SPA maxLength + readable 422 text. CodeQL: "No new alerts".
+   - Tooling: G:\iag-test\apply_blocks.py (exact-match blocks file, EOL
+     and BOM preserving; dry run with --dry), show_lines.py,
+     shot_inventory.py, redos_timing.py; check_guide_sync_wt.py now skips
+     frontmatter (0/0). collect-evidence.ps1 runs under Windows PowerShell
+     (no pwsh here) and writes a BOM - strip it (docs/_evidence.json has
+     none).
+
+   FROZEN-DOC WORDING - RATIFIED AND APPLIED (2026-12-23, user: "1. Apply
+   2. After the merge"): ARCHITECTURE.md resilience contract item 2 and
+   request flow item 3, REQUIREMENTS.md 4 (Auth) and 5 (Security) now say
+   signed stateless tokens (base64url(payload).hmac_sha256 carrying the
+   login's session_version) in an httpOnly cookie - not JWTs. Description
+   only; no behaviour change. This is the ratified amendment record for
+   the frozen docs (they carry no amendment log of their own).
+   PUBLISHING - DECIDED (same reply): docs.iam-simplified.com is updated
+   AFTER PR #23 merges - `forge.py publish` (or commit + push of the
+   G:\iag-docs mirror, which is current and byte-identical to docs-site)
+   as the first act after the merge; rebuild 8090 from main at the same
+   time. Do not publish before the merge.
 
 DECISION STILL RATIFIED (2026-08-24): v0.3.0 tag STAYS on 779fe8e.
 Do NOT delete/retag. Remote tag untouched. Post-tag commits untagged.
@@ -568,6 +678,176 @@ pass, any remaining deferred-list entries, UI polish, release
 packaging (v0.1 tag + notes) - user's call on priority.
 
 ## Session log (newest first)
+
+### 2026-12-23 (session 38): comparison stack on 8091, glauth LDAP test bed, LDAP connector made DN-first
+- **Second stack for old-vs-new** (user request): `compose.test.yaml` overlay,
+  project `iag-test`, port 8091, built from this branch; DB cloned from the
+  dev DB with pg_dump --clean (identical row counts 31|40|33|3|5). 8090 is
+  the untouched OLD build. The user approves the push (Q6) after comparing.
+  Teardown: `docker compose -f compose.yaml -f compose.test.yaml down -v`.
+- **LDAP test bed** (user request): standalone glauth `iag-ldap-corp` (host
+  port 1389; attached to both docker networks; files in G:\iag-test\glauth:
+  config generator from the live DB, README, ldap.cmd/ldap.py CLI, probes).
+  23 Corp AD accounts + 5 new (newhire1, newhire2, contractor1, intern1,
+  vendor1) + svc-iag-sync. [V] glauth's config backend only answers searches
+  based at the root, ou=users or ou=groups - deeper bases return nothing, so
+  ldp.exe's tree pane looks empty below the per-group OUs (use Browse >
+  Search from the root). [V] glauth tolerates ldap3's post-bind schema
+  discovery (60/60), so the connector's `Server(url)` default is fine.
+- **Found live, fixed by the feature below:** the user's first sync showed
+  "done" with 23 accounts - the connector had been saved without filter and
+  account_attr, the AD default `(objectClass=person)` matched nothing (0
+  fetched) and the only clue was missing_from_snapshot=23 (count only, no
+  damage). The "(optional)" labels with AD placeholders misled them.
+- **LDAP connector: DN-first search** (user request; ratified defaults:
+  object class `person`, uid ahead of UPN/mail). `scope` (subtree|one|base),
+  `object_class` (person default, `*`, comma list -> OR, injection-checked),
+  custom `filter` demoted to an advanced override, entries without an
+  account attribute and the bind account skipped and counted
+  (`entries_skipped`), stats gain `accounts_fetched`, validate() probes with
+  the configured filter and scope (LIMIT 1). UI: scope select, object-class
+  datalist, run-history counts. Commit 0f060e9; 13 new tests; [V] 337
+  passed; [V] live on 8091: 28 accounts via wildcard or posixAccount, the 5
+  new accounts present. Docs: guide section 6 + MDX mirror (the iag-docs
+  copy stays uncommitted - Q3).
+- **Local identity + user creation** (user request: "no way to add a user
+  locally in the Users tab... no way to add an identity locally... use
+  industry best practices"). Diagnosis [V]: the API already had
+  POST /api/identities (source=manual) but the Identities tab had no forms,
+  and Users > Add user dead-ended for a person in no feed; DELETE of a
+  person with a login had no referential guard. Built - commit f5cfcfa,
+  10 new tests, [V] 347 passed, [V] live on 8091 (bundle carries the new
+  strings; read-only API check, no test data written):
+  Identities CRUD (add/edit/deactivate/reactivate/delete, Source: manual
+  provenance, delete offers "Deactivate instead" on 409), Users > Add user
+  > "New person" (POST /api/users {identity:{...}} = person + login in one
+  transaction), 409 instead of IntegrityError 500 on duplicates, blanks
+  stored NULL. Found on the way [V]: deactivating a person did NOT disable
+  their login (auth checked users.is_active only) and deactivated people
+  vanished from the only tab that could reactivate them (list was
+  active-only) -> PUT is_active=false deactivates the logins in the same
+  transaction (audited), login + get_current_user refuse inactive
+  identities from any path (UI, SCIM, API), include_inactive=true lists
+  them, self-deactivation refused, reactivation does not restore logins,
+  no login for an inactive person (409). Docs: guide 4.2 + 4.10, MDX
+  mirror (iag-docs copy uncommitted - Q3). Design decisions were taken
+  under the "best practices" mandate, not individually ratified - confirm
+  with the user alongside the 8091 comparison.
+- Review round 5/6 (same session; user: "have OpenHands review and
+  implement any feedback which improves the finished product. Then push
+  the PR"). PASS G (backend/security) + PASS H (frontend/UX) reviewed
+  f5cfcfa; every finding implemented in commit 1d4adc0: PUT never changes
+  status by omission (`is_active` absent keeps), employee_id stripped on
+  PUT, ONE shared deactivation cascade (app/core/deactivation.py - SCIM
+  PUT/PATCH/DELETE cascade too), identity_updated carries a field-level
+  `changes` diff, CSV import reports clashing rows + manager cycles per
+  line, IntegrityError -> 409 race fallback, e-mail shape 400, UI fixes
+  (manager guard closure, in-dialog errors, Status select self-guard,
+  delete dialog focuses Cancel, server-resolved manager_employee_id). NEW
+  finding from the browser-level test [V]: a re-enabled login revived the
+  cookie issued before the deactivation -> users.session_version
+  (migration 0010) + cookie claim `ver` + 401 on mismatch. [V] 357 tests;
+  [V] 0010 proven on fresh + existing SQLite volumes and applied to the
+  cloned Postgres stack (8091, nobody logged out); [V] Playwright 22/22 on
+  a fresh 8092 stack (A12b now asserts the old cookie stays dead). PASS I
+  verification of 1d4adc0: 1 blocker (CSV import update rows were not flushed under autoflush=False, so later duplicate/cycle checks read stale state) + 5 should-fix (PUT e-mail rule only on change, bump on re-enable, PUT race 409, reveal-dialog error, guide wording), all fixed in 3d3f905 - 361 tests. Pushed + PR: PR #23 - https://github.com/ponofinlayson-web/iag/pull/23.
+- Playwright (user: "virtual browsing would be the most human-like
+  approach"): dedicated venv G:\iag-test\.venv-ui (Python 3.14, chromium
+  161), script G:\iag-test\ui_human_test.py (22 acts, screenshots in
+  G:\iag-test\shots-ui, result JSON + log beside it), throwaway stack
+  overlay G:\iag-test\compose.ui.yaml (project iag-ui, port 8092, fresh
+  DB: `docker compose -f compose.yaml -f G:\iag-test\compose.ui.yaml up
+  -d --build` / `down -v`). Quirk: `has_text` with a regex matched 0 rows
+  where the string form matched 1 - use strings. The user's desktop client
+  errors on goose execute_javascript tool graphs ("Cannot read properties
+  of undefined (reading 'length')") - avoid it; the scrapling browser
+  tools are only reachable through it. Background workers log "pass
+  crashed" during pytest (they use the global engine, not the test DB) -
+  pre-existing noise, not a failure.
+- Host tooling for the user: ldp.exe (RSAT Optional Feature, not installed
+  on this host), Apache Directory Studio. glauth `LimitFailedBinds` is on.
+- Untracked `research/sailpoint/` appeared in the working tree mid-session
+  (written 13:44 by someone else) - not agent work, left alone [X].
+- Tool gotchas: repo files are CRLF, so the edit tool's multi-line match
+  never hits - use G:\iag-test\patch.ps1 with payload files. A text-mode
+  Python append silently rewrote two test files as LF (autocrlf=true hid it
+  in `git diff`; restored) - append_crlf.py is byte-based now. `git` is not
+  on the cmd PATH (C:\Program Files\Git\cmd\git.exe). pytest and a docker
+  build in parallel starved pytest past the 600 s tool timeout - sequential.
+
+### 2026-12-22 (session 37): OpenHands review loop - 2 more real bugs; docs saved from a generated-file trap
+- Handed session 36's work to the OpenHands agent for adversarial review
+  (bundle in G:\projects\scratch\iag-review; replies in replies/pass-*.md).
+  Three passes (sources.py, auth gate, marketing plan + docs) plus two
+  verification passes. Every claim was verified against the code before
+  acting; one was refuted (sync was claimed to ignore is_active;
+  sync_worker filters it).
+- **BUG 4 (dead end): the retype guard was unsatisfiable.** `put_connector`
+  stores json.dumps(config), so blanking every key leaves "{}" - truthy -
+  and nothing could clear it. `_stored_config()` tests parsed emptiness;
+  `DELETE /api/sources/{id}/connector` added (config + secret + schedule,
+  audited; not a cancel for an in-flight run). The guard also refuses while
+  a secret remains.
+- **BUG 5 (security): `change-password` accepted the same password**, so a
+  must-change user could make the temporary password permanent; failures did
+  not count toward lockout (unlimited current-password oracle). Both fixed.
+- Also: `entitlements_superseded` over-counted first assignments; PUT
+  sources null-vs-absent decided on model_fields_set; owner audit in
+  employee ids on both sides; the must-change allow-list is root_path-safe
+  with a segment-boundary guard; trigger_sync and put_connector use the
+  same emptiness rule.
+- **PROCESS BUG (would have shipped): docs-site/iag-admin.mdx is GENERATED
+  from docs/admin-guide.md** (forge export overwrites it). All of session
+  36's doc edits lived only in the MDX. Ported (80 content lines, verified
+  in both directions); rule added to AGENTS.md.
+- Marketing plan corrected: N placeholder instead of a hard-coded count,
+  0.3.1 already in CHANGELOG, site-before-docs order, no "self-hosted ·
+  self-hosted", unverifiable SHA dropped, index.html:154 is a mangled
+  OPENING figcaption (not a closing tag).
+- Tests 303 -> **324 passing**. Commits aa0e7e1, 9bdc6f4, 91bad78 on the
+  branch (not pushed). Nothing published.
+
+### 2026-12-22 (session 36): Hardening pass on a live stack - 3 real bugs found
+- Brought the 8090 dev stack up from a clean volume (`gen_env.py` ->
+  `docker compose up -d --build`) and drove every feature against a
+  synthetic 30-identity / 3-source / 40-account seed.
+- **BUG 1 (data loss): CSV snapshot upload 500'd on any real extract.**
+  New Account rows were queued without a flush, so a second row for the same
+  account_value passed the SELECT, and the queued INSERT violated
+  uq_account_per_source at commit. All 290 tests used one entitlement per
+  account, so the suite never exercised it. Fixed (flush) + the response now
+  reports `entitlements_superseded` instead of silently dropping rows.
+- **BUG 2 (contract gap): `PUT /api/sources/{id}` did not exist.** Sources had
+  C/R/D only against REQUIREMENTS 4's "CRUD", so an owner could be set at
+  creation and never corrected - which silently broke source_owner reviewer
+  resolution for every existing source. Added (merge semantics, audited).
+- **BUG 3 (security): `must_change_password` was UI-only.** deps.get_current_user
+  never checked it, so an admin-set temporary password worked indefinitely via
+  curl/scripts. Now enforced: only /auth/me, /auth/logout, /auth/change-password.
+- Also: source owner is now readable on list+detail (it was write-only), which
+  is what made the reviewer-resolution skip hard to diagnose.
+- Tests 290 -> **303 passing** (13 new across 3 files). One existing test
+  (test_cert_admin_403) relied on the missing enforcement via a fixture
+  aliasing quirk; rewritten to measure the role gate specifically.
+- **Handoff NEXT list was stale:** P1 (403 shell) and P2 (forced password
+  change) were already implemented; P3 was closed in 2026-08. Replaced with
+  the real open items.
+- UI verified in a real browser (Playwright/Chromium): all 15 routes render
+  with zero console errors and zero failed API calls; reviewer sees a bare
+  403 with no nav shell; forced-password screen has no nav either.
+- Authz matrix verified: API key read 200 / write 403 / keys-manage-keys 403 /
+  revoked 401 / anonymous 401.
+- Docs updated (docs-site + mirrored to iag-docs): sources editing, owner
+  visibility, upload semantics, server-side password enforcement, 290->303,
+  new Appendix B with this session's captured evidence.
+- CHANGELOG [Unreleased] filled in.
+- `docs/marketing-site-refresh-plan.md` added - PLAN ONLY, not executed.
+  iam-simplified.com still says 288 tests / v0.3.0 / "MIT-ish"; source is
+  `ponofinlayson-web/iag-site` (cloned read-only to G:\iag-site to ground the
+  plan). Needs decisions before execution (version string, "open-core").
+- NOT done: forge capture/export/publish (publishing = release act, needs an
+  explicit go-ahead). gh CLI is not installed, so no PR was opened.
+
 ### 2026-12-15 (session 35): Local-first development posture engraved
 - User: work locally without prod restrictions — never experiment in
   prod, never afraid to experiment and develop new features. Engraved in

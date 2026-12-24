@@ -23,6 +23,7 @@ from sqlalchemy import func, or_, select
 
 from app.core.apikeys import hash_key, verify_key
 from app.core.audit_service import append_audit
+from app.core.deactivation import deactivate_logins
 from app.core.scim import (
     PAGE_DEFAULT_COUNT,
     PAGE_MAX_COUNT,
@@ -155,6 +156,16 @@ async def _audit_scim_write(db: AsyncSession, ident: Identity, action: str, oper
     )
 
 
+async def _cascade_deactivation(db: AsyncSession, ident: Identity, was_active: bool) -> None:
+    """Whichever path turns a person off - Identities tab, Users tab, SCIM
+    PUT/PATCH/DELETE - the logins go with them: one helper, one audit row
+    per login (actor "scim" here), sessions revoked for good. Re-activating
+    a person through SCIM does not restore the login, exactly like the
+    Identities tab."""
+    if was_active and not ident.is_active:
+        await deactivate_logins(db, ident, actor_id=None, actor_username="scim")
+
+
 @router.get("/ServiceProviderConfig")
 async def get_service_provider_config():
     return service_provider_config()
@@ -225,6 +236,7 @@ async def create_user(body: dict, db: DbSession):
 @router.put("/Users/{scim_id}")
 async def replace_user(scim_id: str, body: dict, db: DbSession):
     ident = await _get_by_scim_id(db, scim_id)
+    was_active = ident.is_active
     payload_external_id = body.get("externalId")
     if payload_external_id is not None and payload_external_id != scim_id:
         raise ScimError(
@@ -241,6 +253,7 @@ async def replace_user(scim_id: str, body: dict, db: DbSession):
     )
     for key, value in fields.items():
         setattr(ident, key, value)
+    await _cascade_deactivation(db, ident, was_active)
     await _audit_scim_write(db, ident, "scim_user_replaced", "replace")
     await db.commit()
     return identity_to_scim(ident)
@@ -249,6 +262,7 @@ async def replace_user(scim_id: str, body: dict, db: DbSession):
 @router.patch("/Users/{scim_id}")
 async def patch_user(scim_id: str, body: dict, db: DbSession):
     ident = await _get_by_scim_id(db, scim_id)
+    was_active = ident.is_active
     fields = scim_to_identity_fields(normalize_patch(body))
     if fields:
         _validate_lengths(fields.get("username"), fields.get("email"), None)
@@ -257,6 +271,7 @@ async def patch_user(scim_id: str, body: dict, db: DbSession):
         )
         for key, value in fields.items():
             setattr(ident, key, value)
+        await _cascade_deactivation(db, ident, was_active)
         await _audit_scim_write(db, ident, "scim_user_patched", "patch")
         await db.commit()
     return identity_to_scim(ident)
@@ -268,7 +283,9 @@ async def delete_user(scim_id: str, db: DbSession):
     re-set and the retry still audits - the IdP retried, and the record
     should say so."""
     ident = await _get_by_scim_id(db, scim_id)
+    was_active = ident.is_active
     ident.is_active = False
+    await _cascade_deactivation(db, ident, was_active)
     await _audit_scim_write(db, ident, "scim_user_deprovisioned", "deprovision")
     await db.commit()
     return Response(status_code=204)

@@ -69,8 +69,9 @@ Identity is a User.
 - Global module-level config imported everywhere: typed Settings delivered
   by dependency injection.
 ## 4. Functional requirements (skeleton scope)
-- Auth: login (username+password, bcrypt), JWT in httpOnly cookie, /auth/me,
-  logout, change password. Per-user rate limiting and lockout.
+- Auth: login (username+password, bcrypt), signed stateless token in
+  httpOnly cookie, /auth/me, logout, change password. Per-user rate
+  limiting and lockout.
 - Identities: list/search/page, create, edit, delete, CSV import
   (employee_id, username, email, names, department, title,
   manager_employee_id), CSV export.
@@ -103,9 +104,9 @@ multi-tenancy, plugins, API keys, risk scoring, PDF reports.
 2. Auditability under failure: the audit-of-record commits atomically with
    each change; container logs are structured JSON on stdout, rotated by
    the Docker json-file driver with bounded size.
-3. Security: bcrypt hashing, signed JWTs in httpOnly cookies, security
-   headers, per-user login rate limiting and lockout, role checks on every
-   route, secrets via environment (validated at boot, fail-fast).
+3. Security: bcrypt hashing, signed stateless tokens in httpOnly cookies,
+   security headers, per-user login rate limiting and lockout, role checks
+   on every route, secrets via environment (validated at boot, fail-fast).
 4. Portability: the ORM layer avoids DB-specific column types so unit
    tests run on SQLite while production runs Postgres.
 5. Testability: the full test suite runs without Docker; a compose smoke

@@ -24,6 +24,16 @@ class SourceIn(BaseModel):
     source_type: str
     description: str | None = None
     owner_employee_id: str | None = None
+class SourceUpdate(BaseModel):
+    """Partial update: keys that are ABSENT keep their stored value, so a
+    partial PUT cannot silently wipe fields. An explicit null or blank
+    clears where clearing is meaningful (description, owner); the boolean
+    is_active has no "cleared" state, so an explicit null is a no-op."""
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    source_type: str | None = None
+    description: str | None = None
+    owner_employee_id: str | None = None
+    is_active: bool | None = None
 class LinkIn(BaseModel):
     identity_id: int
 class BulkLinkIn(BaseModel):
@@ -34,12 +44,31 @@ class ConnectorIn(BaseModel):
     sync_interval_minutes: int | None = Field(default=None, ge=1, le=525600)
 
 
+def _stored_config(s: DataSource) -> dict:
+    """Parsed connector config, tolerating a malformed or empty blob.
+
+    put_connector writes `json.dumps(config)`, so an admin who blanks every
+    key leaves the string "{}" behind - which is TRUTHY. Testing
+    `s.connector_config` directly therefore reports a cleared connector as
+    still configured, and makes "clear the config before retyping" an
+    impossible instruction to follow.
+    """
+    if not s.connector_config:
+        return {}
+    try:
+        parsed = json.loads(s.connector_config)
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
 def _connector_block(s: DataSource, last_run_status: str | None) -> dict:
+    config = _stored_config(s)
     return {
-        "configured": bool(s.connector_config),
+        "configured": bool(config),
         # Non-secret config echo so the UI can prefill the connector
         # panel; the secret stays write-only (has_secret only).
-        "config": json.loads(s.connector_config) if s.connector_config else {},
+        "config": config,
         "interval_minutes": s.sync_interval_minutes,
         "next_sync_at": s.next_sync_at.isoformat() if s.next_sync_at else None,
         "has_secret": bool(s.connector_secret),
@@ -64,6 +93,13 @@ async def list_sources(db: DbSession, user: AnyUser):
         select(SyncRun.data_source_id, SyncRun.status).order_by(SyncRun.id)
     )).all():
         last_status[sid] = status
+    # Owner resolution in one query: the owner drives source_owner reviewer
+    # resolution, so a client must be able to see who it is.
+    owner_ids = {s.owner_identity_id for s in rows if s.owner_identity_id}
+    owners: dict[int, dict] = {}
+    if owner_ids:
+        for i in (await db.execute(select(Identity).where(Identity.id.in_(owner_ids)))).scalars().all():
+            owners[i.id] = {"identity_id": i.id, "employee_id": i.employee_id, "username": i.username}
     out = []
     for s in rows:
         account_count = (
@@ -84,6 +120,8 @@ async def list_sources(db: DbSession, user: AnyUser):
             "is_active": s.is_active,
             "account_count": account_count,
             "unlinked_count": unlinked,
+            "owner_identity_id": s.owner_identity_id,
+            "owner": owners.get(s.owner_identity_id),
             "connector": _connector_block(s, last_status.get(s.id)),
         })
     return {"items": out}
@@ -112,14 +150,111 @@ async def create_source(body: SourceIn, db: DbSession, user: CertAdminUser):
                        details={"name": src.name, "type": stype.value})
     await db.commit()
     return {"id": src.id, "name": src.name}
+@router.put("/{source_id}")
+async def update_source(source_id: int, body: SourceUpdate, db: DbSession, user: CertAdminUser):
+    """Update source metadata. This is the U in the CRUD REQUIREMENTS 4
+    promises; it was missing, so a source's owner could only be chosen at
+    creation time and never corrected (which silently broke source_owner
+    reviewer resolution for every existing source)."""
+    s = await db.get(DataSource, source_id)
+    if s is None:
+        raise HTTPException(404, "Source not found")
+    changes: dict = {}
+
+    if body.name is not None and body.name != s.name:
+        dup = (await db.execute(
+            select(DataSource).where(DataSource.name == body.name, DataSource.id != source_id)
+        )).scalars().first()
+        if dup:
+            raise HTTPException(409, "Source name already exists")
+        changes["name"] = {"from": s.name, "to": body.name}
+        s.name = body.name
+
+    if body.source_type is not None:
+        try:
+            stype = SourceType(body.source_type)
+        except ValueError:
+            raise HTTPException(400, "Unsupported source_type")
+        if stype != s.source_type:
+            # A connector config is type-specific; retyping underneath it
+            # would leave the worker holding config for a different adapter.
+            # The secret is as type-specific as the config, and blanking
+            # every key through PUT empties only the config. Both must go.
+            if _stored_config(s) or s.connector_secret:
+                raise HTTPException(
+                    409, "Clear the connector config and secret before changing source_type "
+                         "(DELETE /api/sources/{id}/connector)")
+            changes["source_type"] = {
+                "from": s.source_type.value if s.source_type else None, "to": stype.value}
+            s.source_type = stype
+
+    # `str | None = None` makes an explicit JSON null indistinguishable from
+    # an omitted key, so "absent keeps the stored value" has to be decided on
+    # model_fields_set, not on None. Same pattern as put_connector below.
+    if "description" in body.model_fields_set:
+        new_desc = (body.description or "").strip() or None
+        if new_desc != s.description:
+            changes["description"] = {"from": s.description, "to": new_desc}
+            s.description = new_desc
+
+    if "is_active" in body.model_fields_set and body.is_active is not None:
+        if body.is_active != s.is_active:
+            changes["is_active"] = {"from": s.is_active, "to": body.is_active}
+            s.is_active = body.is_active
+
+    if "owner_employee_id" in body.model_fields_set:
+        wanted = (body.owner_employee_id or "").strip()
+        # Audit in employee ids on BOTH sides. Recording the identity PK on
+        # one side and the employee id on the other makes the audit-of-record
+        # read as a change even when the owner did not change.
+        old_employee_id = None
+        if s.owner_identity_id is not None:
+            old_ident = await db.get(Identity, s.owner_identity_id)
+            old_employee_id = old_ident.employee_id if old_ident else None
+        if not wanted:
+            # explicit null or blank clears the owner
+            if s.owner_identity_id is not None:
+                changes["owner_employee_id"] = {"from": old_employee_id, "to": None}
+                s.owner_identity_id = None
+        else:
+            owner = (await db.execute(
+                select(Identity).where(Identity.employee_id == wanted)
+                .order_by(Identity.id)
+            )).scalars().first()
+            if owner is None:
+                raise HTTPException(400, "Unknown owner")
+            if owner.id != s.owner_identity_id:
+                changes["owner_employee_id"] = {"from": old_employee_id, "to": wanted}
+                s.owner_identity_id = owner.id
+
+    if changes:
+        await append_audit(db, actor_id=user.id, actor_username=user.identity.username or "",
+                           action="source_updated", entity_type="data_source", entity_id=source_id,
+                           details={"changes": changes})
+        await db.commit()
+    # Echo the fields this endpoint can change, so a client need not GET to
+    # confirm what it just set.
+    return {"id": s.id, "name": s.name, "is_active": s.is_active,
+            "source_type": s.source_type.value if s.source_type else None,
+            "description": s.description,
+            "owner_identity_id": s.owner_identity_id,
+            "changed": sorted(changes.keys())}
+
+
 @router.get("/{source_id}")
 async def get_source(source_id: int, db: DbSession, user: AnyUser):
     s = await db.get(DataSource, source_id)
     if s is None:
         raise HTTPException(404, "Source not found")
+    owner = None
+    if s.owner_identity_id:
+        oi = await db.get(Identity, s.owner_identity_id)
+        if oi is not None:
+            owner = {"identity_id": oi.id, "employee_id": oi.employee_id, "username": oi.username}
     return {"id": s.id, "name": s.name,
             "source_type": s.source_type.value if s.source_type else None,
             "description": s.description, "is_active": s.is_active,
+            "owner_identity_id": s.owner_identity_id, "owner": owner,
             "connector": _connector_block(s, await _latest_run_status(db, source_id))}
 @router.delete("/{source_id}")
 async def delete_source(source_id: int, db: DbSession, user: CertAdminUser):
@@ -229,6 +364,10 @@ async def upload_csv(source_id: int, file: UploadFile, db: DbSession, user: Cert
         raise HTTPException(400, f"CSV must include an {entitlement_column} column")
     now = utcnow()
     created_acc, created_ent = 0, 0
+    # One account carries ONE entitlement reference (REQUIREMENTS 3.3), so a
+    # snapshot that repeats an account value necessarily supersedes the earlier
+    # row. Count those instead of silently dropping them.
+    superseded = 0
     for row in reader:
         account_value = (row.get(account_column) or "").strip()
         if not account_value:
@@ -275,16 +414,28 @@ async def upload_csv(source_id: int, file: UploadFile, db: DbSession, user: Cert
                 privilege_level=privilege,
                 last_seen_at=now,
             ))
+            # Flush, or a later row for the SAME account value still SELECTs
+            # nothing and queues a second INSERT that violates
+            # uq_account_per_source at commit. (The entitlement branch above
+            # already flushes for the same reason.)
+            await db.flush()
             created_acc += 1
         else:
+            # Only a REPLACEMENT is a supersede. A first assignment
+            # (account existed with entitlement_id NULL) must not be counted,
+            # or the audit trail reports drops that never happened.
+            if ent is not None and acc.entitlement_id is not None and acc.entitlement_id != ent.id:
+                superseded += 1
             acc.entitlement_id = ent.id if ent else acc.entitlement_id
             acc.privilege_level = privilege or acc.privilege_level
             acc.last_seen_at = now
     await append_audit(db, actor_id=user.id, actor_username=user.identity.username or "",
                        action="source_upload", entity_type="data_source", entity_id=source_id,
-                       details={"accounts_created": created_acc, "entitlements_created": created_ent})
+                       details={"accounts_created": created_acc, "entitlements_created": created_ent,
+                                "entitlements_superseded": superseded})
     await db.commit()
-    return {"accounts_created": created_acc, "entitlements_created": created_ent}
+    return {"accounts_created": created_acc, "entitlements_created": created_ent,
+            "entitlements_superseded": superseded}
 
 
 @router.put("/{source_id}/connector")
@@ -296,9 +447,12 @@ async def put_connector(
     the stored config: keys absent from the request keep their stored
     values, keys present-but-blank are cleared — so a partial PUT can
     no longer silently wipe fields (blank-string vs missing-key is the
-    whole contract). Adapter validate() runs synchronously (timeout-
-    bounded) BEFORE saving — misconfig dies here, not at 03:00 in the
-    worker (validate_smtp philosophy)."""
+    whole contract; an explicit JSON null clears like a blank). An empty
+    `secret` keeps the stored secret, since a blank cannot be told apart
+    from "unset" on a write-only value — DELETE /connector drops it.
+    Adapter validate() runs synchronously (timeout-bounded) BEFORE saving
+    — misconfig dies here, not at 03:00 in the worker (validate_smtp
+    philosophy)."""
     s = await db.get(DataSource, source_id)
     if s is None:
         raise HTTPException(404, "Source not found")
@@ -308,8 +462,11 @@ async def put_connector(
         adapter = get_adapter(s.source_type.value)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    stored_config: dict = json.loads(s.connector_config) if s.connector_config else {}
-    config = {k: v for k, v in {**stored_config, **body.config}.items() if v != ""}
+    # Same emptiness rule as everywhere else: a malformed or non-dict blob
+    # must not 500 here, and it must not be merged as if it were config.
+    stored_config = _stored_config(s)
+    config = {k: v for k, v in {**stored_config, **body.config}.items()
+              if v is not None and v != ""}
     secret = body.secret or s.connector_secret or ""
     try:
         await asyncio.wait_for(
@@ -340,6 +497,40 @@ async def put_connector(
     return {"ok": True, "validated": True}
 
 
+@router.delete("/{source_id}/connector")
+async def delete_connector(source_id: int, db: DbSession, user: CertAdminUser):
+    """Clear connector config, secret, and schedule.
+
+    Without this, the 409 on retyping a connected source ("clear the
+    connector config first") instructs an action that cannot be performed:
+    put_connector merges and can never store an empty config, and nothing
+    else clears it. A source can also be returned to plain CSV upload this
+    way.
+    """
+    s = await db.get(DataSource, source_id)
+    if s is None:
+        raise HTTPException(404, "Source not found")
+    if s.source_type not in (SourceType.LDAP, SourceType.ENTRA, SourceType.SQL):
+        raise HTTPException(400, f"Source type {s.source_type.value} does not support connectors")
+    if not _stored_config(s) and not s.connector_secret and s.sync_interval_minutes is None:
+        return {"ok": True, "cleared": False}
+    # Record what was actually dropped, like the round-1 owner fix.
+    cleared = {"type": s.source_type.value,
+               "had_secret": bool(s.connector_secret),
+               "interval_minutes": s.sync_interval_minutes}
+    # Not a cancel: a run that already claimed this source finishes with the
+    # config it loaded into memory. Only the NEXT claim is prevented.
+    s.connector_config = None
+    s.connector_secret = None
+    s.sync_interval_minutes = None
+    s.next_sync_at = None
+    await append_audit(db, actor_id=user.id, actor_username=user.identity.username or "",
+                       action="source_connector_cleared", entity_type="data_source",
+                       entity_id=source_id, details=cleared)
+    await db.commit()
+    return {"ok": True, "cleared": True}
+
+
 @router.post("/{source_id}/sync")
 async def trigger_sync(source_id: int, db: DbSession, user: CertAdminUser):
     """Enqueue a manual run now. 409 if one is already in-flight; 400 if
@@ -351,7 +542,10 @@ async def trigger_sync(source_id: int, db: DbSession, user: CertAdminUser):
         get_adapter(s.source_type.value)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    if not s.connector_config:
+    # `_stored_config`, not raw truthiness: a stored "{}" is truthy but is
+    # not a configuration, and would otherwise enqueue a run the UI shows
+    # as "not configured".
+    if not _stored_config(s):
         raise HTTPException(400, "Source has no connector config; set it first")
     run = await enqueue_manual(db, source_id)
     if run is None:

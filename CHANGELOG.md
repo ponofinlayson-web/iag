@@ -6,8 +6,240 @@ All notable changes to IAG are documented here. Format follows
 
 ## [Unreleased]
 
-## [0.3.1] - 2026-08-29
+### Fixed
 
+- **The hand-entered e-mail shape check backtracked quadratically** (CodeQL
+  `py/redos`, high, flagged on the pull request). Both quantified runs of the
+  pattern could consume the same `.`, so a failing value such as `a@` followed
+  by `!.` repeated 16,000 times and a space cost 1.6 s of CPU in one request
+  on the dev machine - quadrupling with every doubling - on an unbounded
+  field. The pattern is now unambiguous (sub-millisecond, same decisions on
+  ordinary values) and anchored with `\Z`, so a trailing newline no longer
+  passes. Every identity field is capped to its column (e-mail 254): an
+  over-long value answers 422 at the door instead of a database error at flush
+  on PostgreSQL. The SPA mirrors the caps with `maxLength`, and FastAPI's
+  validation errors render as text (they showed as `[object Object]`).
+- **CSV import: the update branch did not flush, so later rows' duplicate
+  and cycle checks read stale state** (`autoflush` is off). A two-row file
+  could plant an A <-> B manager loop, and a renamed username let the next
+  row's duplicate through to the constraint (whole import 409). Found by
+  the verification pass; every row is flushed as it is written.
+- **`PUT /api/identities/{id}` re-validated a stored e-mail**, so a person
+  provisioned by CSV/SCIM with e.g. `root@localhost` could not be edited or
+  deactivated from the Identities tab. Only a changed e-mail is checked.
+- **Re-enabling a login now bumps the session version too** (defence in
+  depth for logins deactivated before migration `0010`), and
+  `PUT /api/identities/{id}` answers 409 instead of 500 on a rename race.
+- **Users: the password-reveal dialog now shows the clipboard error where
+  it happens** (it was hidden behind the dialog and popped up later).
+- **`PUT /api/identities/{id}` silently reactivated a deactivated person.**
+  `is_active` defaulted to `true`, so a replace-all body that omitted it -
+  the natural "change the department" call - flipped the person back to
+  active. `is_active` is now optional with "absent keeps the current
+  status"; only an explicit `true` reactivates.
+- **A re-enabled login revived old sessions.** Session cookies are stateless,
+  so a cookie issued before a deactivation became valid again the moment the
+  login was re-enabled (found by the browser-level test). Logins now carry a
+  `session_version` (migration `0010`) that deactivation bumps and the cookie
+  embeds; a stale cookie is refused for good and the person signs in again.
+- **The deactivation cascade was PUT-only.** SCIM `active: false` / DELETE
+  and PATCH left the login active (access was still refused, but the Users
+  tab showed a live login and no audit row existed). Every path now runs one
+  shared cascade (`app/core/deactivation.py`).
+- **CSV import: a duplicate username/e-mail was an IntegrityError 500 and a
+  manager cycle could be planted.** Each offending row is now reported on
+  its own line (`errors[]`) and skipped; the rest of the file imports.
+- **`PUT /api/identities/{id}` accepted a blank or padded employee ID** (the
+  canonical join key), and a rename onto a taken key was checked against the
+  raw value. The ID is stripped, blank is 400, and the clash check uses the
+  cleaned value.
+- **A duplicate that slips past the pre-checks** (two requests in flight)
+  now answers 409 from the UNIQUE constraint instead of a 500 - on
+  `POST /api/identities`, `POST /api/users` and the CSV import.
+- **Identities and Users screens:** the manager guard never fired (a stale
+  closure reset the typed text on select); errors raised inside the Users
+  tab's dialogs rendered behind them (now inside the dialog, cleared on
+  Cancel); the Status select offered *Inactive* for your own identity; the
+  delete dialog focused *Delete* (now *Cancel*); the Edit form joined the
+  manager client-side, which could not resolve a manager past the first
+  page (responses now carry `manager_employee_id`).
+- **CSV snapshot upload returned HTTP 500 on any realistic directory extract.**
+  New `Account` rows were queued without a flush, so a second CSV row for the
+  same `account_value` still passed the existence check and the queued INSERT
+  violated `uq_account_per_source` at commit. Every existing test used one
+  entitlement per account, so the suite never exercised it.
+- **`must_change_password` was enforced only by the SPA.** The API never
+  checked it, so an administrator-set temporary password kept working
+  indefinitely for any caller that skipped the UI (curl, scripts, a reused
+  session). A must-change session may now reach only `/api/auth/me`,
+  `/api/auth/logout`, and `/api/auth/change-password`; everything else is 403.
+- **Retyping a connected source was a dead end.** `PUT /api/sources/{id}`
+  refused a `source_type` change while connector config was present (409,
+  "clear the connector config first") but nothing could clear it: the guard
+  tested string truthiness, and `PUT …/connector` always stores a non-empty
+  JSON string — even `{}`. The guard now tests parsed emptiness, and
+  `DELETE /api/sources/{id}/connector` actually clears it (see Added).
+- **`entitlements_superseded` over-counted.** An account that existed with no
+  entitlement reference and received its first one on re-upload was reported as
+  superseded. Only a replacement of an existing reference counts.
+- **`PUT /api/sources/{id}` could not distinguish `null` from "absent".** With
+  `str | None = None` fields, `{"description": null}` and an omitted key were
+  the same request. Absent-vs-null is now decided on `model_fields_set` for
+  `description` and `owner_employee_id`: absent keeps the stored value, `null`
+  or blank clears it.
+- **`change-password` accepted the current password as the new one.** A
+  must-change user could re-submit the temporary password and clear the flag
+  without changing anything, defeating the gate. Now 400 ("New password must
+  differ from the current password").
+- **`change-password` failures did not count toward lockout.** With the gate
+  in place this was the one thing a hijacked must-change session could do,
+  and a wrong `current_password` returned 400 without touching the login
+  counter — an unlimited password oracle. Failures now increment the same
+  counter; the endpoint answers 423 while locked, like login.
+- **`put_connector` and `trigger_sync` still read the raw config blob.** A
+  malformed blob 500'd the next connector PUT, a stored `"{}"` let
+  `trigger_sync` enqueue a run the UI showed as not configured, and an
+  explicit JSON `null` survived the merge filter as a configured key. All
+  three now use the parsed-emptiness rule; `null` clears like a blank.
+- **The owner audit mixed identifiers.** `changes.owner_employee_id` recorded
+  the identity PK on `from` and the employee id on `to`. Both sides are
+  employee ids now.
+- **Deactivating a person did not deactivate their login.** `Identity.is_active`
+  was a list filter and a risk signal only: login checked `users.is_active`
+  alone, so a deactivated person could still sign in and keep a live session.
+  Deactivating a person now deactivates their login(s) in the same
+  transaction (one `user_status_changed` audit row each,
+  `via: identity_deactivated`); login and the session check refuse an
+  inactive identity whichever path deactivated them (Identities tab, SCIM,
+  API); self-deactivation is 400. Reactivating the person does not restore
+  the login.
+- **A deactivated person vanished from the Identities tab.**
+  `GET /api/identities` filtered active-only with no way to ask otherwise, so
+  the only screen that could reactivate someone could not show them. New
+  `include_inactive` query parameter (default unchanged: active only).
+- **Identity create/edit: duplicates, blanks, and deletes.** A duplicate
+  username or e-mail surfaced as an IntegrityError 500 and a blanked field
+  stored `""` in a UNIQUE column; both are now 409 / NULL.
+  `DELETE /api/identities/{id}` had no referential guard for a person with a
+  login or linked accounts (cascade or 500 depending on the database) and now
+  answers 409.
+- **A login could be created for an inactive person** (`POST /api/users` with
+  `identity_id`); now 409.
+
+### Added
+
+- **`identity_updated` records what changed:** a `changes` object with
+  before/after per field (the manager by employee ID), so a renamed login
+  name or a new manager can be reconstructed from the audit trail.
+- **`manager_employee_id` on every identity response** (resolved
+  server-side), so a client round-trips a `PUT` without joining the manager.
+- **E-mail shape validation** for hand-entered identities (`POST`/`PUT
+  /api/identities`, `POST /api/users` with `identity`): 400 for anything not
+  shaped like `local@domain.tld`. Imports (CSV, SCIM) are not policed.
+- **Local identity management** (REQUIREMENTS 4, "Identities: create, edit,
+  delete"): the Identities tab has `Add identity`, `Edit` (manager by
+  typeahead, pre-selected on edit), `Deactivate` / `Reactivate`, and `Delete`
+  behind a confirmation that offers *Deactivate instead* on 409. Created
+  people carry the provenance flag `source = manual`; sync- and CSV-born
+  people are listed alongside them (Source column). `system_admin` and
+  `certification_admin` may write; others read. The buttons mirror the
+  API's self-guards.
+- **`POST /api/users` creates person and login in one transaction.** The body
+  carries exactly one of `identity_id` (existing person) or `identity` (a new
+  manual identity); a duplicate employee ID, username or e-mail rolls the
+  whole request back (409, nothing written). The Users tab's `Add user`
+  gains a *New person* mode for someone who is in no feed yet (employee ID
+  and login name required); the existing-identity picker marks people who
+  already have a login.
+- **`include_inactive=true` on `GET /api/identities`** - see Fixed; typeaheads
+  keep the active-only default.
+- `Typeahead` accepts an optional `initial` item for edit forms.
+- **`PUT /api/sources/{id}`** — the U in the CRUD that `REQUIREMENTS.md` §4
+  promises. Sources previously had Create/Read/Delete only, so an owner could
+  be chosen at creation and never corrected (which silently broke
+  `source_owner` reviewer resolution for every existing source). Absent keys
+  keep their stored value; blank `description` / `owner_employee_id` clears.
+- **Source owner is now readable.** `GET /api/sources` and
+  `GET /api/sources/{id}` return `owner_identity_id` and a resolved `owner`
+  block (`identity_id`, `employee_id`, `username`), because the owner drives
+  reviewer resolution.
+- **`entitlements_superseded` on CSV upload.** One account carries one
+  entitlement reference (REQUIREMENTS 3.3), so a snapshot that repeats an
+  account value supersedes the earlier row. That drop is now reported in the
+  response and in the `source_upload` audit entry instead of being silent.
+- **`DELETE /api/sources/{id}/connector`** — clears connector config, secret
+  and schedule in one audited step (`source_connector_cleared`); answers
+  `{"cleared": false}` when there was nothing to clear. This is the action the
+  retype guard's 409 was always pointing at. Its audit entry records what was
+  dropped (`had_secret`, `interval_minutes`). It is **not a cancel**: a run
+  that already claimed the source finishes with the config it loaded.
+- **`PUT /api/sources/{id}` echoes `description` and `source_type`** in the
+  response, so a client need not GET to confirm what it just set.
+- **The must-change allow-list is `root_path`-safe.** It compared the raw URL
+  path; routing matches on the root_path-stripped path, so under a prefixed
+  deployment the user would have been locked out of `/api/auth/me` itself.
+- **LDAP connector: DN-first search.** `scope` (`subtree` by default, `one`,
+  `base`) and `object_class` (`person` by default; `*` = every entry;
+  comma-separated = any of them) replace hand-written filters for the
+  common case; the custom `filter` stays as an advanced override. Entries
+  without an account attribute (containers, groups in a wildcard search)
+  and the bind account itself are never imported. Sync-run stats gain
+  `accounts_fetched` and `entries_skipped`, shown in run history, so a run
+  that fetched nothing against a populated source is visible instead of a
+  clean "done" (found live: a glauth source synced "successfully" with 0
+  accounts because the AD default filter matched nothing).
+
+### Changed
+
+- **LDAP account-value fallback order** is `account_attr` → `uid` →
+  `userPrincipalName` → `mail`; previously `uid` was not consulted and the
+  entry DN was the last resort, so posix-style directories imported
+  `eng1@corp.example.com` — or containers under their DN — unless
+  `account_attr` was set explicitly.
+- **LDAP save-time validation probes with the configured filter and scope**
+  (LIMIT 1) instead of a generic `(objectClass=*)`; an invalid `scope` or
+  `object_class` is refused before any connection is made.
+
+### Docs
+
+- Frozen contract wording corrected with the user's approval (2026-12-23,
+  recorded in HANDOFF Q8): `ARCHITECTURE.md` (resilience contract item 2,
+  request flow item 3) and `REQUIREMENTS.md` (§4 Auth, §5 Security) said
+  sessions were JWTs; they are signed stateless tokens
+  (`base64url(payload).hmac_sha256`) carrying the login's session version,
+  in an httpOnly cookie. Behaviour unchanged - only the description was
+  wrong.
+- Documentation accuracy pass (2026-12-23). The guide called sessions JWTs;
+  they are HMAC-signed stateless tokens that carry the login's session
+  version. Its validation header and the new Appendix C cover the
+  2026-12-23 session, and the Identities / Users / Sources / Entitlements
+  screenshots are re-captured from the current build (`docs-forge capture
+  --only`). README lists identity
+  and user administration and no longer calls the public site "current" by
+  definition (it is the published copy and can lag); CONTRIBUTING and AGENTS
+  point at the guide for the test count instead of carrying their own
+  (§8.2: 361 → 363). MDX regenerated with `forge export`.
+- Admin guide 4.2 / 4.10 / 7: "off means off" across every path (Identities,
+  API, SCIM), status is never changed by omission on `PUT`, who can act on
+  whom (`certification_admin` exposure; keep two system admins), a re-enabled
+  login needs a fresh sign-in, the audit `changes` diff, the CSV import row
+  report; 8.2 test count 324 -> 361. MDX mirrors regenerated in sync.
+- Admin guide: document source editing, owner visibility, upload supersede
+  semantics, server-side password-change enforcement, and the connector
+  lifecycle (merge-on-PUT, DELETE to detach), and the password-change rules
+  (same password rejected, failures count toward lockout); test count
+  290 → 324; new Appendix B with validation evidence (2026-12-22). The
+  admin-guide edits live in `docs/admin-guide.md`, the source `forge export`
+  regenerates the MDX from.
+- Admin guide §6 (2026-12-23): the LDAP connector is DN-first — scope, object
+  class, skipped entries, new run-stats fields; the connector form is
+  relabelled accordingly (scope select, object-class suggestions, advanced
+  filter last).
+- Admin guide §4.2 and §4.10 (2026-12-23): local identity management (add /
+  edit / deactivate / delete, Source: manual, what deactivation does to
+  logins) and the Users tab's *New person* mode; test count 337 → 347.
+
+## [0.3.1] - 2026-08-29
 ### Added
 
 - MIT license - the project is now open source under MIT, copyright

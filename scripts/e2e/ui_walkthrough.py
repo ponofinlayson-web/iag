@@ -1,4 +1,4 @@
-"""End-to-end UI walkthrough: 22 checks across 15 acts in a real Chromium, like a person.
+"""End-to-end UI walkthrough: 23 checks across 15 acts in a real Chromium, like a person.
 
 Drives the admin interface the way a user does - clicks, per-key typing,
 hover, a screenshot after every step - against a stack with a FRESH database
@@ -146,6 +146,44 @@ with sync_playwright() as p:
     except Exception as e:  # noqa: BLE001
         record("A1 admin login lands in the shell", False, e)
         shot(page, "admin-home-FAIL")
+
+    # ---------------------------------------------------------------- Act 1b: the header fits a 1280 viewport
+    # The check that would have caught the nav overflow (#14): with every link on one line the
+    # page was 169px wider than a 1280 viewport on Windows fonts (about 160px on Linux) and
+    # Logout was clipped. Every role's nav is measured here through the admin's 13 links.
+    narrow = None
+    try:
+        narrow = browser.new_context(viewport={"width": 1280, "height": 800}, locale="en-US")
+        npage = narrow.new_page()
+        login(npage, "admin", password)
+        expect(npage.get_by_role("button", name="Logout")).to_be_visible()  # the shell renders after networkidle
+        fits = npage.evaluate(
+            """() => {
+                const de = document.documentElement;
+                const logout = [...document.querySelectorAll('.userbox button')]
+                    .find(b => /logout/i.test(b.textContent));
+                const rows = new Set([...document.querySelectorAll('.navlink')]
+                    .map(a => Math.round(a.getBoundingClientRect().top)));
+                return {
+                    overflow: de.scrollWidth - window.innerWidth,
+                    logoutRight: logout ? logout.getBoundingClientRect().right : null,
+                    inner: window.innerWidth,
+                    navRows: rows.size,
+                };
+            }"""
+        )
+        assert fits["overflow"] <= 0, f"page is {fits['overflow']}px wider than the viewport"
+        assert fits["logoutRight"] is not None and fits["logoutRight"] <= fits["inner"], f"Logout right edge {fits['logoutRight']} is outside the {fits['inner']}px viewport"
+        record("A1b header fits a 1280 viewport: no horizontal overflow, Logout fully visible", True, json.dumps(fits))
+        shot(npage, "header-1280")
+        narrow.close()
+    except Exception as e:  # noqa: BLE001
+        record("A1b header fits a 1280 viewport: no horizontal overflow, Logout fully visible", False, e)
+        if narrow is not None:  # review 024 D1: new_context() may itself fail; never mask the real error
+            try:
+                narrow.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     # ---------------------------------------------------------------- Act 2: Identities > Add identity (first person, no manager)
     try:

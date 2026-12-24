@@ -726,7 +726,7 @@ the same image with a fresh database. Figures are copied from tool output.
 | --- | --- |
 | Backend suite (pytest, SQLite) | **363/363 passed** (324 prior + 39 regression tests) |
 | Migration `0010` | fresh SQLite, an existing SQLite volume and the PostgreSQL clone all migrate; every login starts at version 0 |
-| UI walkthrough (Playwright, Chromium, real clicks) | **22/22 acts** — sign-in; add, edit, deactivate, reactivate and delete an identity (manager typeahead, duplicate 409 in the dialog); new person with a login, taken username 409, forced password change; live session revoked, old cookie dead after re-enable; delete dialog focuses Cancel; own identity protected; `certification_admin` scope |
+| UI walkthrough (Playwright, Chromium, real clicks) | **23/23 checks** — sign-in; header fits a 1280 viewport (no horizontal overflow, Logout visible); add, edit, deactivate, reactivate and delete an identity (manager typeahead, duplicate 409 in the dialog); new person with a login, taken username 409, forced password change; live session revoked, old cookie dead after re-enable; delete dialog focuses Cancel; own identity protected; `certification_admin` scope |
 | API calls during the walkthrough | the only non-2xx responses are the expected 401 / 403 / 409 of the guard acts |
 | Stack boot | migrate exited → 3× app healthy → nginx 8091 |
 | Health | `{"status":"ok","service":"iag-api","version":"0.3.0"}` |

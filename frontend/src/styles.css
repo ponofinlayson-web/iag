@@ -52,14 +52,14 @@ a { color: var(--accent); }
   border-bottom: 1px solid var(--border);
 }
 .brand { font-weight: 700; font-size: 18px; letter-spacing: 2px; }
-.nav { display: flex; gap: 4px; flex: 1; }
+.nav { display: flex; gap: 4px; flex: 1; min-width: 0; flex-wrap: wrap; }
 .navlink {
   padding: 6px 12px; border-radius: 6px; color: var(--muted);
   text-decoration: none; font-size: 13px; white-space: nowrap;
 }
 .navlink:hover { color: var(--text); background: var(--panel-2); }
 .navlink.active { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
-.userbox { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 13px; }
+.userbox { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 13px; flex-shrink: 0; white-space: nowrap; }
 
 main { flex: 1; padding: 24px; max-width: 1200px; margin: 0 auto; width: 100%; }
 

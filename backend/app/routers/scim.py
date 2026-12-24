@@ -335,6 +335,18 @@ async def delete_user(scim_id: str, db: DbSession):
     return Response(status_code=204)
 
 
+@router.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+async def undefined_v2_path(path: str):
+    """Registered LAST, every method the surface speaks: each specific route
+    above wins on its own method. Without it an undefined /api/scim/v2 path
+    fell through to FastAPI's defaults - GET a 404, the other methods a 405 -
+    a {"detail": ...} body in application/json, the one response on the
+    surface that was neither the SCIM envelope nor the SCIM media type (goose
+    review 068 N3; the 405s are why this is not a GET route). It inherits the
+    router's bearer gate: a stranger learns nothing about which paths exist."""
+    raise ScimError(404, f"No SCIM resource at /{path}")
+
+
 # --- Management surface (Phase C): session-auth AdminUser, no bearer gate.
 
 SCIM_TOKEN_PREFIX = "iag_scim_"

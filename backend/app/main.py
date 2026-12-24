@@ -97,8 +97,13 @@ app.include_router(scim.admin_router)
 
 @app.exception_handler(ScimError)
 async def scim_error_handler(request: Request, exc: ScimError) -> JSONResponse:
-    """RFC 7644 error envelope for every SCIM-surface failure, in the SCIM media type."""
-    return ScimJsonResponse(status_code=exc.status, content=exc.envelope(), headers=exc.headers)
+    """RFC 7644 error envelope for every SCIM-surface failure, in the SCIM media
+    type. Only ScimError raised under /api/scim/v2/ is rendered as scim+json - an
+    admin path that ever raised one would keep the console's application/json,
+    the same rule the validation handler applies (so the media type follows the
+    path, not the exception class)."""
+    response_class = ScimJsonResponse if request.url.path.startswith("/api/scim/v2/") else JSONResponse
+    return response_class(status_code=exc.status, content=exc.envelope(), headers=exc.headers)
 
 
 @app.exception_handler(RequestValidationError)

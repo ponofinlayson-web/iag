@@ -90,7 +90,8 @@ def test_put_connector_empty_secret_keeps_existing(admin_client, tmp_path):
     an explicit "" both arrive as ""): either keeps the stored secret -
     and only DELETE /connector clears it. The column holds the sealed
     form, so what is kept is the sealed value: identical bytes, no
-    re-seal, and nothing is decrypted on the write path."""
+    re-seal. (The PUT does OPEN the stored secret to validate the live
+    bind - sources.py - so a wrong key is a 400 here, not a worker error.)"""
     from app.core import vault
 
     sid = _make_source(admin_client)
@@ -122,7 +123,7 @@ def test_put_connector_empty_secret_keeps_existing(admin_client, tmp_path):
         ).fetchone()[0]
     finally:
         con.close()
-    assert secret == sealed  # identical bytes: kept, not re-sealed, not decrypted
+    assert secret == sealed  # identical bytes: kept, not re-sealed (opened for validation only)
 
 
 def test_post_sync_then_409_while_inflight(admin_client, tmp_path):

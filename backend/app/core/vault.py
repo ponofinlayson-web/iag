@@ -124,7 +124,7 @@ def open(stored: str | None, key: str) -> str:
             "(wrong or rotated key, or a damaged row); re-enter the connector's "
             "bind password under Sources -> connector"
         )
-    except UnicodeDecodeError:
+    except (UnicodeDecodeError, UnicodeEncodeError):
         raise ValueError("connector secret envelope is malformed")
 
 

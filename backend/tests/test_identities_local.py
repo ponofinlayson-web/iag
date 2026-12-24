@@ -456,8 +456,9 @@ def test_reenable_bumps_the_version_even_if_deactivation_predates_it(admin_clien
     """Defence in depth (review PASS I S2): the version is bumped on ANY
     status change, so a login deactivated before session_version existed
     (version 0) does not accept its pre-deactivation cookie once it is
-    re-enabled. The old state is simulated by resetting the version to 0
-    while the login is inactive."""
+    re-enabled. The old state is simulated by resetting the version to the
+    cookie's own (as it was before the deactivation) while the login is
+    inactive."""
     from fastapi.testclient import TestClient
 
     from app.main import app

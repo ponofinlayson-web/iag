@@ -128,6 +128,11 @@ stored in plaintext by an earlier version (migration 0011). Back it up with
 the database: without it every stored connector secret is unreadable
 ([Runbook §8.7](#87-lost-connector-key)).
 
+**Upgrading from 0.4.0 or earlier:** add `IAG_CONNECTOR_KEY` to your
+existing `.env` by hand (`gen_env.py` will not overwrite it) using the
+one-liner in `.env.example`, before `docker compose up`; the first boot's
+migrate container seals the secrets already stored.
+
 ![Login screen](screenshots/01-login.png)
 
 **Running a second (isolated) stack.** Compose hard-codes the project name,
@@ -433,8 +438,10 @@ toward the same lockout as login (`423` while locked). **[V]**
 (keys absent from the request keep their stored value; blank clears) and
 validates it live before saving. The **secret is the one exception**: it is
 write-only, and an absent `secret` or an empty one both keep the stored
-secret byte-for-byte — nothing is re-sealed and nothing is decrypted on the
-write path; only `DELETE /api/sources/{id}/connector` clears it —
+secret byte-for-byte (nothing is re-sealed) — but a PUT still *opens* it,
+because the adapter validates the live bind with it; a wrong or rotated key
+therefore surfaces as a 400 at save time, not in a worker hours later. Only
+`DELETE /api/sources/{id}/connector` clears it —
 config, secret, and schedule in one audited step
 (`source_connector_cleared`). Blanking every config key through `PUT` also
 empties the config, but the secret stays; a source cannot change type until
@@ -553,9 +560,9 @@ docker compose down -v     # removes containers AND volumes (fresh DB, fresh boo
 
 `IAG_CONNECTOR_KEY` has no escrow: it is the only thing that can open the
 stored connector secrets. Three situations, three procedures. All three
-require the app to be **stopped** (one writer per working tree, REQUIREMENTS
-§5 item 1) — `docker compose stop iag-app-1 iag-app-2 iag-app-3` keeps the
-database up.
+require the app to be **stopped** — `docker compose stop iag-app-1 iag-app-2
+iag-app-3` keeps the database up — so that no replica can write a secret
+under the old key while the maintenance command runs.
 
 **The key is lost.** Nothing decrypts the stored secrets anymore; that is
 by design. Generate a new key, put it in `.env`, start the stack, then

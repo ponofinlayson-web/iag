@@ -45,6 +45,9 @@ the image builds the frontend and backend for you.
 ```bash
 # 1. Generate local secrets (writes .env, refuses to overwrite an existing one)
 python scripts/gen_env.py
+# Upgrading from 0.4.0 or earlier: gen_env.py will not touch your .env, so add
+# IAG_CONNECTOR_KEY by hand (one-liner in .env.example) before `docker compose up`;
+# the first boot's migrate container seals the connector secrets already stored.
 
 # 2. Build and start
 docker compose up -d --build

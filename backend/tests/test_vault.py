@@ -64,7 +64,7 @@ def test_malformed_token_is_a_value_error():
     # Fernet reports InvalidToken for garbage and for a wrong key alike;
     # the two must stay distinguishable because the remedies differ. A
     # token that is not base64 at all is a damaged row, not a key problem.
-    for token in ("not-a-fernet-token", "abc.def", ""):
+    for token in ("not-a-fernet-token", "abc.def", "", "tökén"):
         with pytest.raises(ValueError) as ei:
             vault.open(f"enc:v1:{token}", KEY)
         assert not isinstance(ei.value, vault.ConnectorKeyError), token

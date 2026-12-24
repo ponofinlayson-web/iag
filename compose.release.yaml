@@ -1,0 +1,36 @@
+# Compose OVERRIDE: run a PUBLISHED release image instead of building from the tree.
+#
+#   IAG_IMAGE_TAG=0.4.0 docker compose -f compose.yaml -f compose.release.yaml up -d
+#
+# - compose merges this file over compose.yaml. The four services that carry the
+#   application get `image:` for the published tag and `build: !reset`, which
+#   removes the base file's `build:` - a missing tag is an error at `up`, never a
+#   silent local build.
+# - `IAG_IMAGE_TAG` is required: the version of a tag pushed by the owner
+#   (docs/release-checklist.md, step 2). The workflow that builds and proves the
+#   image is .github/workflows/release-image.yml. The package is private until it
+#   is made public by hand: `docker login ghcr.io` first on a machine that is
+#   not logged in.
+# - The container names are the base file's: the release stack REPLACES the local
+#   stack (`docker compose down` first), it never runs beside it.
+# - Everything else - database, nginx, environment, healthchecks, volumes,
+#   profiles - comes from compose.yaml unchanged.
+
+x-release-image: &release-image ghcr.io/ponofinlayson-web/iag:${IAG_IMAGE_TAG:?set IAG_IMAGE_TAG in the shell or .env}
+
+services:
+  iag-migrate:
+    image: *release-image
+    build: !reset
+
+  iag-app-1:
+    image: *release-image
+    build: !reset
+
+  iag-app-2:
+    image: *release-image
+    build: !reset
+
+  iag-app-3:
+    image: *release-image
+    build: !reset

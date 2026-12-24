@@ -68,6 +68,28 @@ All notable changes to IAG are documented here. Format follows
 
 ### Build
 
+- **Release images come from CI.** A tag `vX.Y.Z` runs the `Release image`
+  workflow (`.github/workflows/release-image.yml`): it refuses a tag that
+  differs from `backend/pyproject.toml`, runs the backend suite and the
+  frontend build on the runner, builds the Dockerfile and pushes
+  `ghcr.io/ponofinlayson-web/iag:X.Y.Z` (and `:sha-<12>`) with build
+  provenance through `GITHUB_TOKEN` - no new secret - labels the image with
+  the `BUILD_SUMMARY` line of the tagged commit, then pulls it back and
+  fails unless `/api/health` answers the tag's version.
+  `compose.release.yaml` runs the published image in place of the local
+  build (`IAG_IMAGE_TAG=X.Y.Z docker compose -f compose.yaml -f
+  compose.release.yaml up -d`); `workflow_dispatch` is a dry run - build and
+  proof, no push. Publishing stays a deliberate act: the owner pushes the
+  tag.
+
+- **CI asserts the lockfile.** `backend-tests` runs `uv lock --check` before
+  `uv sync --frozen`: a `backend/pyproject.toml` edit made without `uv lock`
+  is red on every pull request instead of being re-resolved quietly by
+  `uv run`. The `Release image` workflow's `verify` job does the same before
+  its suite, and refuses a version that `backend/app/main.py` does not name
+  in both places (the `FastAPI(version=)` line and `/api/health`) - before
+  anything is built or pushed.
+
 - **`passlib` is no longer a dependency.** It was declared in
   `backend/pyproject.toml` but never imported: passwords are hashed with
   `bcrypt` directly, with an explicit 72-byte truncation

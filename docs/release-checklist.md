@@ -34,15 +34,41 @@ request or `HANDOFF.md` - no remembered numbers. `X.Y.Z` is the new version,
 - [ ] `git switch main && git pull --ff-only`
 - [ ] `git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`
 - [ ] `git ls-remote --tags origin vX.Y.Z` prints the tag.
+- [ ] The tag push starts the **Release image** workflow
+      (`.github/workflows/release-image.yml`):
+      `gh run list --workflow "Release image" --limit 3` - wait for both jobs
+      (about ten minutes). `verify` refuses a tag that differs from
+      `backend/pyproject.toml`, a stale `backend/uv.lock`, or a version
+      `backend/app/main.py` does not name in both places (`FastAPI(version=)`
+      and `/api/health`); it runs the backend suite and the frontend build,
+      and writes the `BUILD_SUMMARY ... head=<sha>` line; `image` builds
+      `ghcr.io/ponofinlayson-web/iag:X.Y.Z` (and `:sha-<12>`), pushes it with
+      build provenance, pulls it back and fails unless `/api/health` answers
+      `X.Y.Z`. Quote the `BUILD_SUMMARY` line from the job summary. A red run
+      means the tag has no proven image: fix forward with a patch release,
+      never move a tag.
 - [ ] Optional: a GitHub release for the tag - `gh release create vX.Y.Z
       --title "vX.Y.Z" --notes-file <the changelog section of this version>`.
 
 ## 3. Prove the artifact
 
-- [ ] Rebuild the local stack from the tag (`docker compose up -d --build`),
+From the tree or from the published image - the published one is what a
+customer pulls, so prove that once the package is public.
+
+- [ ] From the tree: rebuild the local stack (`docker compose up -d --build`),
       then `docker compose ps` until every `iag-app-*` replica is `healthy`.
+- [ ] From the published image: `docker compose down`, then
+      `IAG_IMAGE_TAG=X.Y.Z docker compose -f compose.yaml -f compose.release.yaml up -d`.
+      `compose.release.yaml` replaces the four application services' `build:`
+      with `image: ghcr.io/ponofinlayson-web/iag:X.Y.Z` - nothing is built, a
+      missing tag is an error. A private package needs `docker login ghcr.io`
+      with a token that has `read:packages` first. `docker compose ps` until
+      every `iag-app-*` replica is `healthy`.
 - [ ] `curl -fsS http://localhost:8090/api/health` shows `"version":"X.Y.Z"`.
-- [ ] Sign in once in the browser (the SPA is served from the new image).
+- [ ] The image carries the build line of the tagged commit:
+      `docker inspect --format '{{ index .Config.Labels "io.iam-simplified.iag.build-summary" }}' ghcr.io/ponofinlayson-web/iag:X.Y.Z`
+      prints `BUILD_SUMMARY pytest_exit=0 ... head=<the tag's sha>`.
+- [ ] Sign in once in the browser (the SPA is served from the image).
 
 ## 4. Publish the docs (the safe path, never a mirror)
 
@@ -66,3 +92,10 @@ request or `HANDOFF.md` - no remembered numbers. `X.Y.Z` is the new version,
   is corrected in its own pull request when it drifts.
 - Security fixes ship on `main` with the next release; there are no
   backport branches (`SECURITY.md`).
+
+## 6. Once, not per release
+
+- [ ] The package `ghcr.io/ponofinlayson-web/iag` is created private by the
+      first tag. Make it public in the repository's Packages settings when
+      the image should be pullable without a token (step 3 then needs no
+      `docker login`).

@@ -168,17 +168,20 @@ reads.
   `user_status_changed` row (`via: identity_deactivated`), and sessions
   end for good: re-enabling a login later does not revive a cookie issued
   before the deactivation - the person signs in again. **[V]**
-- **API note: status is never changed by omission.** `PUT` replaces the
-  fields a body carries, with one exception - a body that omits
-  `is_active` leaves the status as it is, so a script that only moves a
-  department cannot reactivate someone. Only an explicit `is_active: true`
-  does. **[V]**
+- **API note: `PUT` replaces the whole record.** Any field the body
+  omits is cleared (username, e-mail, manager, department, ...) - send
+  the full record, as the screen does. One exception: an omitted
+  `is_active` leaves the status as it is, so an edit can never reactivate
+  someone by accident. Only an explicit `is_active: true` does. **[V]**
 - **Who can act on whom.** `certification_admin` manages any person's
   record - including a `system_admin`'s - and can therefore disable that
   login. That is a denial-of-service exposure, not an escalation (Users,
   roles and API keys stay `system_admin`-only). Two `system_admin`
-  identities can deactivate each other, and the last active
-  `system_admin` has no self-service recovery - keep at least two.
+  identities can deactivate each other - and so can a
+  `certification_admin`, the last one included - and the last active
+  `system_admin` has no self-service recovery. Keep a second
+  `system_admin`, and treat `certification_admin` as the privileged role
+  it is.
 - **Delete is for mistakes only.** A person with a login or linked accounts
   answers 409, and the dialog offers *Deactivate instead*. A person with
   neither is removed and audited (`identity_deleted`).
@@ -450,7 +453,7 @@ curl -fsS -b jar.txt http://localhost:8090/api/audit/verify
 ```bash
 cd backend && uv sync
 IAG_ENV=test IAG_SECRET_KEY=test-secret-key-0123456789abcdef0123456789abcdef \
-  uv run pytest tests/ -q        # 357 tests, SQLite, no Docker needed [V]
+  uv run pytest tests/ -q        # 361 tests, SQLite, no Docker needed [V]
 ```
 
 ### 8.3 Fault-tolerance smoke

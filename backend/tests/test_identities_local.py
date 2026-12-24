@@ -318,9 +318,10 @@ def test_certification_admin_can_manage_identities(admin_client):
     rev = _login_ready(admin_client, "rev", role="reviewer")
     assert rev.get("/api/identities").status_code == 200  # read is fine
     assert rev.post("/api/identities", json={"employee_id": "E-NO", "username": "no"}).status_code == 403
-    assert rev.put(f"/api/identities/1", json={"employee_id": "E-ADMIN", "is_active": False}).status_code == 403
-    assert rev.delete("/api/identities/1").status_code == 403
-    assert admin_client.get("/api/identities/1").json()["is_active"] is True
+    admin_id = admin_client.get("/api/identities", params={"q": "admin"}).json()["items"][0]["id"]
+    assert rev.put(f"/api/identities/{admin_id}", json={"employee_id": "E-ADMIN", "is_active": False}).status_code == 403
+    assert rev.delete(f"/api/identities/{admin_id}").status_code == 403
+    assert admin_client.get(f"/api/identities/{admin_id}").json()["is_active"] is True
 
 
 def test_csv_import_reports_clashes_and_cycles_per_row(admin_client):
@@ -371,4 +372,127 @@ def test_duplicate_race_answers_409_not_500(admin_client, monkeypatch):
     assert r.status_code == 409, r.text
     assert admin_client.get("/api/identities", params={"q": "E-RACE2"}).json()["total"] == 0
     assert admin_client.get("/api/identities", params={"q": "E-RACE"}).json()["total"] == 1
+    assert admin_client.get("/api/audit/verify").json()["valid"] is True
+
+
+# ---- verification pass (PASS I) ----------------------------------------------
+
+
+def test_csv_import_update_rows_are_visible_to_later_rows(admin_client):
+    """The update branch must flush (autoflush is off): a later row's
+    duplicate / cycle check has to see the pending write, or a two-row file
+    plants a manager loop and a rename lets a duplicate through to the
+    constraint - a 409 for the whole import (review PASS I B1)."""
+    _post(admin_client, employee_id="E-A", username="a")
+    _post(admin_client, employee_id="E-B", username="b")
+    csv_text = (
+        "employee_id,username,manager_employee_id\n"
+        "E-A,,E-B\n"      # line 2: update, A -> B
+        "E-B,,E-A\n"      # line 3: update, B -> A would close the loop
+    )
+    r = admin_client.post("/api/identities/import", files={"file": ("org.csv", csv_text.encode(), "text/csv")})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body["updated"], body["created"]) == (1, 0)
+    assert [(e["line"], e["error"]) for e in body["errors"]] == [(3, "manager cycle detected")]
+    by_key = {i["employee_id"]: i for i in admin_client.get("/api/identities").json()["items"]}
+    assert by_key["E-A"]["manager_employee_id"] == "E-B" and by_key["E-B"]["manager_employee_id"] is None
+
+    # a rename on one row is visible to the next row's duplicate check:
+    # the row is reported and skipped, the import does not die on the constraint
+    csv_text = (
+        "employee_id,username\n"
+        "E-A,a2\n"        # line 2: update, rename A -> a2
+        "E-C,a2\n"        # line 3: new row wants the name A just took
+        "E-C,a3\n"        # line 4: new row, free name
+    )
+    r = admin_client.post("/api/identities/import", files={"file": ("names.csv", csv_text.encode(), "text/csv")})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body["updated"], body["created"]) == (1, 1)
+    assert [(e["line"], e["error"]) for e in body["errors"]] == [(3, "username 'a2' is already in use")]
+    by_key = {i["employee_id"]: i for i in admin_client.get("/api/identities").json()["items"]}
+    assert by_key["E-A"]["username"] == "a2" and by_key["E-C"]["username"] == "a3"
+    # a new row naming itself as manager is reported as the cycle it is
+    csv_text = "employee_id,manager_employee_id\nE-SELF,E-SELF\n"
+    r = admin_client.post("/api/identities/import", files={"file": ("self.csv", csv_text.encode(), "text/csv")})
+    assert r.json()["errors"] == [{"line": 2, "error": "manager cycle detected"}]
+    assert admin_client.get("/api/audit/verify").json()["valid"] is True
+
+
+def test_put_accepts_a_stored_email_that_import_wrote(admin_client):
+    """Imports are not policed for e-mail shape, so a person provisioned
+    with e.g. root@localhost must stay editable - and deactivatable, since
+    the screen PUTs the whole row. Only a changed e-mail is checked
+    (review PASS I S3)."""
+    csv_text = "employee_id,username,email\nE-OLD,olduser,root@localhost\n"
+    r = admin_client.post("/api/identities/import", files={"file": ("p.csv", csv_text.encode(), "text/csv")})
+    assert r.status_code == 200 and r.json()["created"] == 1
+    row = admin_client.get("/api/identities", params={"q": "E-OLD"}).json()["items"][0]
+    assert row["email"] == "root@localhost"
+    r = admin_client.put(f"/api/identities/{row['id']}", json={
+        "employee_id": "E-OLD", "username": "olduser", "email": "root@localhost", "department": "Ops"})
+    assert r.status_code == 200, r.text
+    assert r.json()["email"] == "root@localhost" and r.json()["department"] == "Ops"
+    r = admin_client.put(f"/api/identities/{row['id']}", json={
+        "employee_id": "E-OLD", "email": "root@localhost", "is_active": False})
+    assert r.status_code == 200 and r.json()["is_active"] is False
+    # a *changed* e-mail is still held to the rule
+    r = admin_client.put(f"/api/identities/{row['id']}", json={"employee_id": "E-OLD", "email": "still bad"})
+    assert r.status_code == 400 and "valid address" in r.json()["detail"]
+
+
+def test_reenable_bumps_the_version_even_if_deactivation_predates_it(admin_client, worker_session):
+    """Defence in depth (review PASS I S2): the version is bumped on ANY
+    status change, so a login deactivated before session_version existed
+    (version 0) does not accept its pre-deactivation cookie once it is
+    re-enabled. The old state is simulated by resetting the version to 0
+    while the login is inactive."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.models.user import User
+
+    ident = _post(admin_client, employee_id="E-OLDVER", username="oldver").json()
+    uid = admin_client.post("/api/users", json={
+        "identity_id": ident["id"], "role": "reviewer", "password": "passw0rd1"}).json()["id"]
+    mine = TestClient(app)
+    assert mine.post("/api/auth/login", json={"username": "oldver", "password": "passw0rd1"}).status_code == 200
+    assert mine.post("/api/auth/change-password", json={
+        "current_password": "passw0rd1", "new_password": "passw0rd2"}).status_code == 200
+    assert mine.get("/api/auth/me").status_code == 200
+    assert admin_client.put(f"/api/users/{uid}/status", json={"is_active": False}).status_code == 200
+    assert mine.get("/api/auth/me").status_code == 401
+
+    async def as_before_0010():
+        async with worker_session() as maker:
+            async with maker() as s:
+                row = await s.get(User, uid)
+                row.session_version = 0
+                await s.commit()
+
+    asyncio.run(as_before_0010())
+
+    assert admin_client.put(f"/api/users/{uid}/status", json={"is_active": True}).status_code == 200
+    assert mine.get("/api/auth/me").status_code == 401  # the pre-deactivation cookie stays dead
+    assert mine.post("/api/auth/login", json={"username": "oldver", "password": "passw0rd2"}).status_code == 200
+    assert mine.get("/api/auth/me").status_code == 200
+
+
+def test_put_race_answers_409_not_500(admin_client, monkeypatch):
+    """PUT checks username / e-mail with a SELECT and then writes; a race
+    past that check must surface as 409 from the constraint at commit,
+    with the row untouched (review PASS I S5)."""
+    from app.routers import identities as router_module
+
+    a = _post(admin_client, employee_id="E-PR1", username="pr1").json()
+    _post(admin_client, employee_id="E-PR2", username="pr2")
+
+    async def _blind(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(router_module, "_reject_taken", _blind)
+    r = admin_client.put(f"/api/identities/{a['id']}", json={"employee_id": "E-PR1", "username": "pr2"})
+    assert r.status_code == 409, r.text
+    assert admin_client.get(f"/api/identities/{a['id']}").json()["username"] == "pr1"
     assert admin_client.get("/api/audit/verify").json()["valid"] is True

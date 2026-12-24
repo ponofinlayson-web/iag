@@ -190,8 +190,12 @@ async def change_status(user_id: int, body: StatusChange, db: DbSession, user: A
     u = await _get_or_404(db, user_id)
     if user_id == user.id and not body.is_active:
         raise HTTPException(400, "Cannot deactivate your own account")
-    if body.is_active is False and u.is_active:
-        revoke_sessions(u)  # a later re-enable must not resurrect older cookies
+    if body.is_active != u.is_active:
+        # Deactivation kills live cookies; a re-enable bumps too (free - no
+        # valid cookie exists while inactive), so a cookie from before an
+        # older deactivation, e.g. one that predates session_version, never
+        # comes back either (review PASS I S2).
+        revoke_sessions(u)
     u.is_active = body.is_active
     await append_audit(
         db,

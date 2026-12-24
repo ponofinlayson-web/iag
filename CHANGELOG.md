@@ -8,6 +8,19 @@ All notable changes to IAG are documented here. Format follows
 
 ### Fixed
 
+- **CSV import: the update branch did not flush, so later rows' duplicate
+  and cycle checks read stale state** (`autoflush` is off). A two-row file
+  could plant an A <-> B manager loop, and a renamed username let the next
+  row's duplicate through to the constraint (whole import 409). Found by
+  the verification pass; every row is flushed as it is written.
+- **`PUT /api/identities/{id}` re-validated a stored e-mail**, so a person
+  provisioned by CSV/SCIM with e.g. `root@localhost` could not be edited or
+  deactivated from the Identities tab. Only a changed e-mail is checked.
+- **Re-enabling a login now bumps the session version too** (defence in
+  depth for logins deactivated before migration `0010`), and
+  `PUT /api/identities/{id}` answers 409 instead of 500 on a rename race.
+- **Users: the password-reveal dialog now shows the clipboard error where
+  it happens** (it was hidden behind the dialog and popped up later).
 - **`PUT /api/identities/{id}` silently reactivated a deactivated person.**
   `is_active` defaulted to `true`, so a replace-all body that omitted it -
   the natural "change the department" call - flipped the person back to
@@ -182,7 +195,7 @@ All notable changes to IAG are documented here. Format follows
   API, SCIM), status is never changed by omission on `PUT`, who can act on
   whom (`certification_admin` exposure; keep two system admins), a re-enabled
   login needs a fresh sign-in, the audit `changes` diff, the CSV import row
-  report; 8.2 test count 324 -> 357. MDX mirrors regenerated in sync.
+  report; 8.2 test count 324 -> 361. MDX mirrors regenerated in sync.
 - Admin guide: document source editing, owner visibility, upload supersede
   semantics, server-side password-change enforcement, and the connector
   lifecycle (merge-on-PUT, DELETE to detach), and the password-change rules

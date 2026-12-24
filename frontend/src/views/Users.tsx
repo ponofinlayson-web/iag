@@ -529,14 +529,15 @@ export default function Users() {
       )}
 
       {reveal && (
-        <Modal title="Copy the password now" onClose={() => setReveal(null)}>
+        <Modal title="Copy the password now" onClose={() => { setReveal(null); setError(""); }}>
           <p className="muted">
             This is the only time the password is shown in full. Username: <strong>{reveal.username}</strong>
           </p>
           <p className="mono key-box">{reveal.password}</p>
+          {error && <p className="error-text">{error}</p>}
           <div className="actions">
             <button onClick={copyPassword}>{copied ? "Copied ✓" : "Copy"}</button>
-            <button className="secondary" onClick={() => setReveal(null)}>
+            <button className="secondary" onClick={() => { setReveal(null); setError(""); }}>
               Done
             </button>
           </div>

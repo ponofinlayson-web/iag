@@ -323,7 +323,12 @@ async def update_identity(identity_id: int, body: IdentityIn, db: DbSession, use
             raise HTTPException(409, "employee_id already in use")
         ident.employee_id = employee_id
     username, email = _clean(body.username), _clean(body.email)
-    _check_email(email)
+    if email != ident.email:
+        # Only a *changed* e-mail is held to the shape rule: imports are not
+        # policed, so a person provisioned by CSV/SCIM with e.g.
+        # root@localhost must stay editable - and deactivatable, since the
+        # screen PUTs the whole row (review PASS I S3).
+        _check_email(email)
     await _reject_taken(db, username=username, email=email, exclude_id=identity_id)
     manager_id = await _resolve_manager(db, _clean(body.manager_employee_id))
     await _check_cycle(db, identity_id, manager_id)
@@ -349,6 +354,10 @@ async def update_identity(identity_id: int, body: IdentityIn, db: DbSession, use
     if body.is_active is not None:
         ident.is_active = body.is_active
     after = await _snapshot(db, ident)
+    # Race fallback for the SELECT-then-write checks above: let the UNIQUE
+    # constraints speak here, as 409. (append_audit flushes first - an
+    # IntegrityError raised there would otherwise be a 500.)
+    await _flush_or_409(db, "employee_id, username or email is already in use")
     await append_audit(
         db,
         actor_id=user.id,
@@ -431,6 +440,9 @@ async def import_identities(file: UploadFile, db: DbSession, user: CertAdminUser
         username, email = _clean(row.get("username")), _clean(row.get("email"))
         manager_id = None
         mgr_key = _clean(row.get("manager_employee_id"))
+        if mgr_key == employee_id:
+            errors.append({"line": lineno, "error": "manager cycle detected"})
+            continue
         if mgr_key:
             m = (
                 await db.execute(
@@ -467,6 +479,11 @@ async def import_identities(file: UploadFile, db: DbSession, user: CertAdminUser
             existing.department = _clean(row.get("department")) or existing.department
             existing.job_title = _clean(row.get("job_title")) or existing.job_title
             existing.manager_id = new_manager
+            # flush so later rows' duplicate / cycle checks see this row too
+            # (autoflush is off: without it a two-row file plants A <-> B)
+            await _flush_or_409(
+                db, "a CSV row clashed with an existing identity (employee_id, username or email) - re-import"
+            )
             updated += 1
         else:
             # A brand-new row cannot close a cycle: nothing points at an

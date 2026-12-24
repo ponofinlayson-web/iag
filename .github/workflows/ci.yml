@@ -24,7 +24,11 @@ jobs:
           version: "0.14.0"
 
       - name: Install dependencies
-        run: uv sync --frozen
+        # The lock must equal pyproject: a stale one is red here, not
+        # re-resolved quietly by the next `uv run` (cubicle review 063, R1).
+        run: |
+          uv lock --check
+          uv sync --frozen
 
       - name: Run test suite
         env:

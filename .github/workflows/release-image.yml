@@ -63,6 +63,14 @@ jobs:
           else
             ver=$py  # dry run: the version in the tree
           fi
+          # Both places that name the version must agree with the tag before
+          # anything is built or pushed: FastAPI(version=) and /api/health
+          # (two hardcoded copies; a release PR can bump one and miss the other).
+          c=$(grep -cF -e "version=\"$ver\"" -e "\"version\": \"$ver\"" backend/app/main.py)
+          if [ "$c" -ne 2 ]; then
+            echo "::error::backend/app/main.py names version $ver on $c lines, expected 2 - the version bump is incomplete (docs/release-checklist.md, step 1)"
+            exit 1
+          fi
           {
             echo "version=$ver"
             echo "head=$SHA"
@@ -76,6 +84,14 @@ jobs:
           cache-dependency-glob: backend/uv.lock
           # the runner's uv equals the image's: keep equal to the uv stage tag in the Dockerfile
           version: "0.14.0"
+
+      - name: The lock is asserted, then installed as committed (what the image ships)
+        working-directory: backend
+        # `uv run` alone re-resolves a stale lock and goes green on an
+        # environment the image never ships (cubicle review 063, R1).
+        run: |
+          uv lock --check
+          uv sync --frozen
 
       - name: Backend suite
         id: pytest

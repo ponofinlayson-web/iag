@@ -38,7 +38,9 @@ request or `HANDOFF.md` - no remembered numbers. `X.Y.Z` is the new version,
       (`.github/workflows/release-image.yml`):
       `gh run list --workflow "Release image" --limit 3` - wait for both jobs
       (about ten minutes). `verify` refuses a tag that differs from
-      `backend/pyproject.toml`, runs the backend suite and the frontend build,
+      `backend/pyproject.toml`, a stale `backend/uv.lock`, or a version
+      `backend/app/main.py` does not name in both places (`FastAPI(version=)`
+      and `/api/health`); it runs the backend suite and the frontend build,
       and writes the `BUILD_SUMMARY ... head=<sha>` line; `image` builds
       `ghcr.io/ponofinlayson-web/iag:X.Y.Z` (and `:sha-<12>`), pushes it with
       build provenance, pulls it back and fails unless `/api/health` answers

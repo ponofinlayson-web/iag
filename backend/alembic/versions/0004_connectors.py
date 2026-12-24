@@ -25,7 +25,8 @@ def upgrade() -> None:
     existing = {c["name"] for c in insp.get_columns("data_sources")}
     _NEW_COLS = (
         sa.Column("connector_config", sa.Text(), nullable=True),
-        # Plaintext by USER DECISION 2026-08-20 (D2 deferred); see spec Secrets.
+        # Plaintext by USER DECISION 2026-08-20 (D2 deferred); REVERSED
+        # 2026-12-24 by 0011, which seals every stored value (design 006).
         sa.Column("connector_secret", sa.Text(), nullable=True),
         sa.Column("sync_interval_minutes", sa.Integer(), nullable=True),
         sa.Column("next_sync_at", sa.DateTime(), nullable=True),

@@ -44,7 +44,8 @@
 10. [Appendix A — Validation evidence (2026-08-26)](#appendix-a--validation-evidence-2026-08-26)
 11. [Appendix B — Validation evidence (2026-12-22)](#appendix-b--validation-evidence-2026-12-22)
 12. [Appendix C — Validation evidence (2026-12-23)](#appendix-c--validation-evidence-2026-12-23)
-13. [Where to read more](#13-where-to-read-more)
+13. [Appendix D — Release check (v0.4.0, 2026-12-24)](#appendix-d--release-check-v040-2026-12-24)
+14. [Where to read more](#14-where-to-read-more)
 
 ---
 
@@ -106,7 +107,7 @@ proofs) and `openldap` (writable LDAP for enforcement write-back proofs).
 secret generator. Nothing else — the image builds frontend and backend.
 
 ```bash
-python scripts/gen_env.py            # writes .env (4 secrets); refuses to overwrite
+python scripts/gen_env.py            # writes .env (5 secrets); refuses to overwrite
 docker compose up -d --build         # build + start; first boot runs migrations
 # log in at http://localhost:8090 — user: admin
 # password: IAG_BOOTSTRAP_ADMIN_PASSWORD from .env
@@ -116,6 +117,21 @@ First boot: the migrate container applies Alembic migrations, then
 `app.bootstrap` creates the admin identity (`employee_id E-ADMIN`) and its
 system_admin login. Subsequent boots skip bootstrap ("N users exist;
 skipping") **[V]**.
+
+**The five secrets.** `gen_env.py` generates all of them; `.env.example`
+documents each. Four are what you expect (two database passwords, the
+session-signing key, the admin password). The fifth, `IAG_CONNECTOR_KEY`,
+is new in this release: it encrypts connector passwords (the LDAP/SQL bind
+secret) at rest. Compose requires it — `docker compose config` refuses to
+render without it — and the migrate container uses it to seal any secret
+stored in plaintext by an earlier version (migration 0011). Back it up with
+the database: without it every stored connector secret is unreadable
+([Runbook §8.7](#87-lost-connector-key)).
+
+**Upgrading from 0.4.0 or earlier:** add `IAG_CONNECTOR_KEY` to your
+existing `.env` by hand (`gen_env.py` will not overwrite it) using the
+one-liner in `.env.example`, before `docker compose up`; the first boot's
+migrate container seals the secrets already stored.
 
 ![Login screen](screenshots/01-login.png)
 
@@ -420,13 +436,26 @@ toward the same lockout as login (`423` while locked). **[V]**
 
 **Connector lifecycle.** `PUT /api/sources/{id}/connector` merges config
 (keys absent from the request keep their stored value; blank clears) and
-validates it live before saving. `DELETE /api/sources/{id}/connector` clears
-config, secret, and schedule in one audited step (`source_connector_cleared`)
-. Blanking every config key through `PUT` also empties the config, but the
-secret stays; a source cannot change type until config **and** secret are both
-gone, so `DELETE` is the way to detach. It is not a cancel: a sync run that
-already claimed the source finishes with the config it loaded; only the next
-run is prevented. **[V]**
+validates it live before saving. The **secret is the one exception**: it is
+write-only, and an absent `secret` or an empty one both keep the stored
+secret byte-for-byte (nothing is re-sealed) — but a PUT still *opens* it,
+because the adapter validates the live bind with it; a wrong or rotated key
+therefore surfaces as a 400 at save time, not in a worker hours later. Only
+`DELETE /api/sources/{id}/connector` clears it —
+config, secret, and schedule in one audited step
+(`source_connector_cleared`). Blanking every config key through `PUT` also
+empties the config, but the secret stays; a source cannot change type until
+config **and** secret are both gone, so `DELETE` is the way to detach. It is
+not a cancel: a sync run that already claimed the source finishes with the
+config it loaded; only the next run is prevented. **[V]**
+
+**Where the secret is stored.** Never in plaintext. Each connector secret
+is sealed with `IAG_CONNECTOR_KEY` (Fernet, envelope `enc:v1:` in the
+`connector_secret` column) and opened only when a worker binds. The app
+refuses to *read* a value that is not a sealed envelope — it never falls
+back to plaintext — so a database that skipped migration 0011 fails loudly
+at the first sync with "run `alembic upgrade head`". The API never returns
+the secret; the UI shows only whether one is set.
 
 Sync workers run inside app replicas (never a separate writer) on
 `IAG_CONNECTOR_POLL_SECONDS`; stuck runs are reclaimed after
@@ -472,7 +501,7 @@ curl -fsS -b jar.txt http://localhost:8090/api/audit/verify
 ```bash
 cd backend && uv sync
 IAG_ENV=test IAG_SECRET_KEY=test-secret-key-0123456789abcdef0123456789abcdef \
-  uv run pytest tests/ -q        # 363 tests, SQLite, no Docker needed [V]
+  uv run pytest tests/ -q        # 390 tests, SQLite, no Docker needed [V]
 ```
 
 ### 8.3 Fault-tolerance smoke
@@ -526,6 +555,54 @@ fresh databases, performs its own entitlement/identity binds (added 2026-08-26).
 ```bash
 docker compose down -v     # removes containers AND volumes (fresh DB, fresh bootstrap)
 ```
+
+### 8.7 Lost connector key, key rotation, true downgrade
+
+`IAG_CONNECTOR_KEY` has no escrow: it is the only thing that can open the
+stored connector secrets. Three situations, three procedures. All three
+require the app to be **stopped** — `docker compose stop iag-app-1 iag-app-2
+iag-app-3` keeps the database up — so that no replica can write a secret
+under the old key while the maintenance command runs.
+
+**The key is lost.** Nothing decrypts the stored secrets anymore; that is
+by design. Generate a new key, put it in `.env`, start the stack, then
+**re-enter every connector's bind password** under Sources → connector for
+each source. Until you do, that source's syncs fail with "stored connector
+secret cannot be read with IAG_CONNECTOR_KEY (wrong or rotated key, or a
+damaged row)" — the error names the fix and never prints the value.
+Nothing else is affected: the catalog, campaigns and history stay intact;
+only the bind credential was lost.
+
+**Rotating the key** (planned, old key still known):
+
+```bash
+docker compose stop iag-app-1 iag-app-2 iag-app-3
+docker compose run --rm \
+  -e IAG_CONNECTOR_KEY_OLD="$OLD_KEY" -e IAG_CONNECTOR_KEY_NEW="$NEW_KEY" \
+  iag-migrate /app/.venv/bin/python -m app.core.vault rotate
+# -> {"rotated": N, "untouched": []}; exit 1 if any row was left untouched
+# put NEW_KEY in .env as IAG_CONNECTOR_KEY, then docker compose up -d
+```
+
+`rotate` reads the two keys from the environment only (never from argv,
+where `ps` would show them), re-seals every row in one transaction, and
+reports a row it cannot open **by id**, leaving it untouched. An empty
+`untouched` list is the only "all rotated" there is.
+
+**Downgrading to a version before 0011** (a true downgrade, plaintext
+returns): run `decrypt-all` **first**, then the migration — in that order,
+so the downgrade never finds a value it did not write:
+
+```bash
+docker compose stop iag-app-1 iag-app-2 iag-app-3
+docker compose run --rm -e IAG_CONNECTOR_KEY="$KEY" \
+  iag-migrate /app/.venv/bin/python -m app.core.vault decrypt-all
+docker compose run --rm iag-migrate /app/.venv/bin/alembic downgrade 0010
+```
+
+`decrypt-all` writes every sealed row back as plaintext and reports rows it
+could not open (`left_sealed`) or that were never sealed (`not_sealed`)
+by id. Both commands print ids only, never a secret.
 
 ## 9. Troubleshooting
 

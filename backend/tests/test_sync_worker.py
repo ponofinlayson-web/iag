@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import vault
 from app.core.settings import Settings
 from app.core.sync_worker import (
     AccountRecord,
@@ -58,7 +59,7 @@ async def _configure(worker_session, sid, interval=60, due_in_past=True):
         async with maker() as s:
             src = await s.get(DataSource, sid)
             src.connector_config = json.dumps({"query": "SELECT 1"})
-            src.connector_secret = "pw"
+            src.connector_secret = vault.seal("pw", vault.TEST_KEY)
             src.sync_interval_minutes = interval
             src.next_sync_at = utcnow() - timedelta(minutes=5) if due_in_past else utcnow() + timedelta(hours=1)
             await s.commit()

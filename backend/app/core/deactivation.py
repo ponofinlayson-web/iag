@@ -19,7 +19,10 @@ from app.models.user import User
 
 
 def revoke_sessions(login: User) -> None:
-    """Every cookie issued to this login so far dies at its next request."""
+    """Every cookie issued to this login so far dies at its next request.
+    Called on deactivation, on re-enable, and on every credential change
+    (self-service password change, admin reset) - including the caller's
+    own cookie on a password change."""
     login.session_version = (login.session_version or 0) + 1
 
 

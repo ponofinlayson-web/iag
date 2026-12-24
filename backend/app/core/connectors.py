@@ -7,7 +7,8 @@ SYNCHRONOUS `validate(config, secret)` for fail-fast at config-save time
 the worker). Network libs run through asyncio.to_thread where sync.
 
 Config keys (JSON blob in DataSource.connector_config; secret lives in
-connector_secret — plaintext by user decision 2026-08-20):
+connector_secret, sealed at rest under IAG_CONNECTOR_KEY - core/vault.py;
+the 2026-08-20 plaintext decision was reversed by migration 0011):
 
 - ldap:  url (ldap://host:389 | ldaps://...), base_dn, bind_dn (opt),
          scope (subtree [default] | one | base), object_class (default

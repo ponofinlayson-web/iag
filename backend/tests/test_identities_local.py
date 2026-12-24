@@ -116,6 +116,8 @@ def test_deactivating_a_person_revokes_their_login_and_session(admin_client):
         assert casc.post("/api/auth/login", json={"username": "casc", "password": "TempPass!2026"}).status_code == 200
         assert casc.post("/api/auth/change-password", json={
             "current_password": "TempPass!2026", "new_password": "CascPass!2026"}).status_code == 200
+        # The change ended that session: sign in on the new password.
+        assert casc.post("/api/auth/login", json={"username": "casc", "password": "CascPass!2026"}).status_code == 200
         assert casc.get("/api/identities").status_code == 200  # a normal, working session
 
         r = admin_client.put(f"/api/identities/{ident_id}", json={
@@ -210,6 +212,9 @@ def _login_ready(admin_client, username, role="certification_admin"):
     assert c.post("/api/auth/login", json={"username": username, "password": "passw0rd1"}).status_code == 200
     assert c.post("/api/auth/change-password", json={
         "current_password": "passw0rd1", "new_password": "passw0rd2"}).status_code == 200
+    # The change ended that session; the caller signs in again on the new
+    # password (session revocation on credential change).
+    assert c.post("/api/auth/login", json={"username": username, "password": "passw0rd2"}).status_code == 200
     return c
 
 
@@ -451,8 +456,9 @@ def test_reenable_bumps_the_version_even_if_deactivation_predates_it(admin_clien
     """Defence in depth (review PASS I S2): the version is bumped on ANY
     status change, so a login deactivated before session_version existed
     (version 0) does not accept its pre-deactivation cookie once it is
-    re-enabled. The old state is simulated by resetting the version to 0
-    while the login is inactive."""
+    re-enabled. The old state is simulated by resetting the version to the
+    cookie's own (as it was before the deactivation) while the login is
+    inactive."""
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -465,15 +471,21 @@ def test_reenable_bumps_the_version_even_if_deactivation_predates_it(admin_clien
     assert mine.post("/api/auth/login", json={"username": "oldver", "password": "passw0rd1"}).status_code == 200
     assert mine.post("/api/auth/change-password", json={
         "current_password": "passw0rd1", "new_password": "passw0rd2"}).status_code == 200
+    # The change ended that session: this is the cookie under test below.
+    assert mine.post("/api/auth/login", json={"username": "oldver", "password": "passw0rd2"}).status_code == 200
     assert mine.get("/api/auth/me").status_code == 200
     assert admin_client.put(f"/api/users/{uid}/status", json={"is_active": False}).status_code == 200
     assert mine.get("/api/auth/me").status_code == 401
 
     async def as_before_0010():
+        """Simulate 'deactivated before session_version existed': the row
+        is put back to the version the held cookie was issued under (the
+        original test used 0 because its cookie was a version-0 cookie;
+        the sign-in above is issued after the password change's bump)."""
         async with worker_session() as maker:
             async with maker() as s:
                 row = await s.get(User, uid)
-                row.session_version = 0
+                row.session_version = row.session_version - 1
                 await s.commit()
 
     asyncio.run(as_before_0010())

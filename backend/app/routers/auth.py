@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from app.core.audit_service import append_audit
+from app.core.deactivation import revoke_sessions
 from app.core.security import hash_password, new_session_token, verify_password
 from app.models.identity import Identity, utcnow
 from app.models.user import Role, User
@@ -85,7 +86,9 @@ async def logout(response: Response, user: SessionUser):
     response.delete_cookie("iag_session")
     return {"ok": True}
 @router.post("/change-password")
-async def change_password(body: ChangePasswordRequest, user: SessionUser, db: DbSession):
+async def change_password(
+    body: ChangePasswordRequest, response: Response, user: SessionUser, db: DbSession
+):
     if user.locked_until and user.locked_until > utcnow():
         raise HTTPException(status.HTTP_423_LOCKED, "Account locked")
     if not verify_password(body.current_password, user.password_hash):
@@ -108,6 +111,11 @@ async def change_password(body: ChangePasswordRequest, user: SessionUser, db: Db
     user.must_change_password = False
     user.failed_attempts = 0
     user.locked_until = None
+    # A password change ends every session of this login, this one
+    # included: a cookie is a bearer credential, and whoever warranted the
+    # change may hold a copy. The UI already promises it (Layout.tsx:
+    # "Changing your password signs you out"). No new cookie is issued.
+    revoke_sessions(user)
     await append_audit(
         db,
         actor_id=user.id,
@@ -117,4 +125,5 @@ async def change_password(body: ChangePasswordRequest, user: SessionUser, db: Db
         entity_id=user.id,
     )
     await db.commit()
+    response.delete_cookie("iag_session")
     return {"ok": True}

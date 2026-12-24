@@ -36,6 +36,9 @@ services:
     environment:
       IAG_DATABASE_URL: postgresql+asyncpg://iag_migrate:${IAG_POSTGRES_PASSWORD:?set IAG_POSTGRES_PASSWORD in .env}@iag-db:5432/iag
       IAG_SECRET_KEY: ${IAG_SECRET_KEY:?set IAG_SECRET_KEY in .env}
+      # Migration 0011 seals stored connector secrets with this key; it
+      # refuses to run without one. Must equal the app replicas' key.
+      IAG_CONNECTOR_KEY: ${IAG_CONNECTOR_KEY:?set IAG_CONNECTOR_KEY in .env}
       IAG_ENV: development
       IAG_BOOTSTRAP_ADMIN_PASSWORD: ${IAG_BOOTSTRAP_ADMIN_PASSWORD:?set IAG_BOOTSTRAP_ADMIN_PASSWORD in .env}
       IAG_BOOTSTRAP_ADMIN_USERNAME: ${IAG_BOOTSTRAP_ADMIN_USERNAME:-admin}
@@ -53,6 +56,9 @@ services:
     environment: &appenv
       IAG_DATABASE_URL: postgresql+asyncpg://iag_app:${IAG_APP_DB_PASSWORD:?set IAG_APP_DB_PASSWORD in .env}@iag-db:5432/iag
       IAG_SECRET_KEY: ${IAG_SECRET_KEY:?set IAG_SECRET_KEY in .env}
+      # Encrypts connector secrets at rest. One key for every replica and
+      # for the migrate container; the app refuses to start without it.
+      IAG_CONNECTOR_KEY: ${IAG_CONNECTOR_KEY:?set IAG_CONNECTOR_KEY in .env}
       IAG_ENV: development
       # Reminder worker knobs; ${VAR:-default} keeps bare `docker compose up`
       # working while letting .env speed up local proofs.

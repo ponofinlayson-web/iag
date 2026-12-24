@@ -46,6 +46,8 @@ def test_changing_password_lifts_the_gate(admin_client, client):
         "current_password": password, "new_password": "BrandNewPass!2026"})
 
     assert r.status_code == 200, r.text
+    # The change ended this session; the gate must be lifted for the NEXT one.
+    assert client.post("/api/auth/login", json={"username": username, "password": "BrandNewPass!2026"}).status_code == 200
     assert client.get("/api/auth/me").json()["must_change_password"] is False
     # now a normal reviewer endpoint is reachable again
     assert client.get("/api/reviews/queue").status_code == 200
@@ -72,6 +74,8 @@ def test_same_password_does_not_lift_the_gate(admin_client, client):
     ok = client.post("/api/auth/change-password", json={
         "current_password": password, "new_password": "BrandNewPass!2026"})
     assert ok.status_code == 200, ok.text
+    # The change ended this session; the gate is lifted for the next one.
+    assert client.post("/api/auth/login", json={"username": username, "password": "BrandNewPass!2026"}).status_code == 200
     assert client.get("/api/auth/me").json()["must_change_password"] is False
 
 
@@ -156,7 +160,9 @@ def test_change_password_counters_reset_on_success(admin_client, client):
     ok = client.post("/api/auth/change-password", json={
         "current_password": password, "new_password": "BrandNewPass!2026"})
     assert ok.status_code == 200, ok.text
-    # Without the reset the first of these would reach the threshold and the
-    # second would already answer 423.
+    # The change ended this session: sign in on the new password, then
+    # probe. Without the reset the first of these would reach the
+    # threshold and the second would already answer 423.
+    assert client.post("/api/auth/login", json={"username": username, "password": "BrandNewPass!2026"}).status_code == 200
     for _ in range(4):
         assert _wrong().status_code == 400

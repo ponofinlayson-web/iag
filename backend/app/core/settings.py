@@ -39,6 +39,11 @@ class Settings(BaseSettings):
         default=10, alias="IAG_REMEDIATION_WEBHOOK_TIMEOUT_SECONDS"
     )
     risk_unreviewed_days: int = Field(default=90, alias="IAG_RISK_UNREVIEWED_DAYS")
+    # Fernet key (44-char url-safe base64) sealing connector secrets at rest.
+    # Resolved per use by vault.key_for(self) - every consumer builds its own
+    # Settings(), so nothing is cached here; validate_secrets() runs the same
+    # resolution at boot to fail fast.
+    connector_key: str = Field(default="", alias="IAG_CONNECTOR_KEY")
     def db_url_sync(self) -> str:
         """Sync driver URL for Alembic and tests."""
         if self.database_url.startswith("sqlite+aiosqlite"):
@@ -48,6 +53,9 @@ class Settings(BaseSettings):
         return self.database_url
     def validate_secrets(self) -> None:
         """Fail fast when a deployment-critical secret is missing."""
+        # Resolved first: the secret_key checks below return early in the
+        # test and dev-ephemeral paths, and every path needs this key.
+        self.validate_connector_key()
         if self.env == "test":
             return
         if not self.secret_key:
@@ -61,6 +69,14 @@ class Settings(BaseSettings):
             )
         if len(self.secret_key) < 32:
             raise RuntimeError("IAG_SECRET_KEY must be at least 32 chars")
+
+    def validate_connector_key(self) -> None:
+        """Resolve the connector-secret key or fail fast. Every env needs a
+        usable key: test gets a fixed one, development is refused an
+        ephemeral one (stored secrets must survive a restart)."""
+        from app.core import vault
+        vault.key_for(self)
+
     def validate_smtp(self) -> None:
         """If SMTP is configured, the full credential set must be present.
         Empty host = dev mode: worker delivers log-only, no SMTP at all."""

@@ -12,7 +12,6 @@ dependencies = [
     "python-multipart>=0.0.37",
     "aiosqlite>=0.20",
     "greenlet>=3.5.6",
-    "passlib>=1.9.6",
     "bcrypt>=5.1.0",
     "psycopg2-binary>=2.9.13",
     "asyncpg>=0.32.0",

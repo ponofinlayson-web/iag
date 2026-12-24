@@ -395,8 +395,9 @@ Q6 (push - authorised 2026-12-23: "have OpenHands review and implement any
    branch `hardening/upload-crash-source-update-auth-gate` PUSHED, PR #23 - https://github.com/ponofinlayson-web/iag/pull/23.
    Commits (code: 01bca34, aa0e7e1, 9bdc6f4, 91bad78, 0f060e9 - LDAP
    DN-first search, f5cfcfa - local identity/user creation, 1d4adc0 -
-   review round 5 fixes, 3d3f905 - verification-pass fixes; the rest are
-   docs/handoff - see `git log main..HEAD`), 361 tests green. Review
+   review round 5 fixes, 3d3f905 - verification-pass fixes, af101e3 -
+   CodeQL ReDoS fix + length caps, b777a25 - docs accuracy pass; the rest
+   are docs/handoff - see `git log main..HEAD`), 363 tests green. Review
    trail: OpenHands 3 passes + 2 verification passes for the hardening
    commits; PASS G (backend/security) + PASS H (frontend/UX) for f5cfcfa,
    every finding implemented in 1d4adc0; PASS I verification of that
@@ -416,7 +417,7 @@ Q7 (engineering follow-ups the review deferred - "deferrable for push, not
    from a sequence/max(id) instead of count()+1 (REQUIREMENTS 3.4 pins
    catalog ids unique); (b) machine-readable `code` on the must-change 403
    (API-shape decision); (c) a password change does not invalidate other
-   sessions (stateless JWT; a `pwd_ver` claim would close it); (d) the S4
+   sessions (stateless HMAC tokens; a `pwd_ver` claim would close it); (d) the S4
    audit of db.add()+same-request SELECT paths given autoflush=False
    (sync_worker, identities import, campaigns start are unaudited).
    Q7 update (2026-12-23, after 1d4adc0 + 3d3f905): (a) CLOSED for
@@ -429,6 +430,54 @@ Q7 (engineering follow-ups the review deferred - "deferrable for push, not
    password change still leaves other sessions alive; bumping the version
    in change-password / reset-password would close it (one line each + a
    test).
+Q8 (documentation accuracy audit, 2026-12-23 - user: "Is all documentation
+   (both GitHub and docs.iam-simplified.com/introduction) accurate to the
+   current-state?"): AUDITED; in-repo fixes pushed (b777a25); the live
+   site is NOT yet updated (publishing waits for the Q3 go-ahead).
+   - Live site served main (122530e): v0.3.0, "290 tests", "Create/update
+     via modals" (a UI that build did not have), none of this branch's
+     guide additions. The G:\iag-docs mirror now holds the current page
+     (iag-admin.mdx + 03/11 screenshots + manifest, byte-identical to
+     docs-site, UNCOMMITTED - `forge.py publish` or a manual commit+push
+     publishes it; recommend right after PR #23 merges, since the page
+     describes unreleased behaviour). GitHub main shows the same old
+     content until the PR merges.
+   - Branch fixes: guide/MDX said sessions are "JWT" (they are
+     base64url(payload).hmac tokens with a `ver` claim) - fixed; frozen
+     ARCHITECTURE.md (lines 24, 60) and REQUIREMENTS.md (lines 72, 106)
+     still say JWT - proposed wording below, NEEDS the user's decision.
+     CONTRIBUTING + AGENTS carried "290 tests" -> both now point at guide
+     8.2 (single source). README: identity/user administration bullet,
+     public docs = the published copy (can lag). Guide header names the
+     2026-12-23 session; new Appendix C (363 tests, Playwright 22/22 on
+     af101e3, migration 0010, stack figures from collect-evidence.ps1);
+     03-identities / 11-users re-captured from the af101e3 build with the
+     new `forge.py capture --only`; the other 15 are unchanged since
+     2026-08-28 (Sources list UI verified unchanged). `forge export` no
+     longer rewrites docs.json when the nav is unchanged.
+   - CodeQL on PR #23 had a NEW high alert nobody had seen (the earlier
+     "no CI checks configured" note was wrong - CI runs; CodeQL's check
+     was failing): polynomial ReDoS in the e-mail shape check
+     (identities.py; both quantified runs ate '.', 1.6 s CPU for a 32 KB
+     value, unbounded field). Fixed in af101e3: unambiguous pattern + \Z
+     (trailing newline no longer passes), IdentityIn length caps mirroring
+     the columns (e-mail 254 -> 422 instead of a Postgres flush error),
+     SPA maxLength + readable 422 text. CodeQL: "No new alerts".
+   - Tooling: G:\iag-test\apply_blocks.py (exact-match blocks file, EOL
+     and BOM preserving; dry run with --dry), show_lines.py,
+     shot_inventory.py, redos_timing.py; check_guide_sync_wt.py now skips
+     frontmatter (0/0). collect-evidence.ps1 runs under Windows PowerShell
+     (no pwsh here) and writes a BOM - strip it (docs/_evidence.json has
+     none).
+
+   PROPOSED frozen-doc wording (do NOT apply without the user's OK):
+   ARCHITECTURE.md:24 "Sessions are signed stateless JWTs," -> "Sessions
+   are signed stateless tokens (base64url(payload).hmac_sha256 carrying
+   the login's session_version),"; ARCHITECTURE.md:60 "sets an httpOnly
+   JWT cookie" -> "sets an httpOnly signed session cookie";
+   REQUIREMENTS.md:72 "JWT in httpOnly cookie" -> "signed stateless token
+   in httpOnly cookie"; REQUIREMENTS.md:106 "signed JWTs in httpOnly
+   cookies" -> "signed stateless tokens in httpOnly cookies".
 
 DECISION STILL RATIFIED (2026-08-24): v0.3.0 tag STAYS on 779fe8e.
 Do NOT delete/retag. Remote tag untouched. Post-tag commits untagged.

@@ -4,7 +4,7 @@ The number ties the committed screenshots to the fixture that produced
 them, so a PNG edited by hand, a screenshot missing from the manifest, or
 a fixture changed without a re-capture cannot pass silently:
 
-    proof = sha256(fixture bytes
+    proof = sha256(fixture bytes, CRLF normalised to LF
                    || "shots:" + ",".join(file:sha1 for each manifest shot)
                    || "shots_n:" + N)[:12]
 
@@ -23,8 +23,9 @@ Trust anchor: the manifest is reviewed in git. A PNG edited TOGETHER with
 its manifest sha1 passes and yields a new number - by design; the proof
 binds pixels to the committed manifest and fixture, it does not sign them.
 
-Stdlib only; runs on Linux and Windows. Import `compute_proof` from
-forge.py, or call the CLI:
+Stdlib only; runs on Linux and Windows and prints the same number on both
+(the fixture's line endings are normalised before hashing). Import
+`compute_proof` from forge.py, or call the CLI:
 
     python scripts/docs-forge/proof.py --profile scripts/docs-forge/profiles/iag.json
 """
@@ -82,7 +83,9 @@ def compute_proof(shots_dir: str, fixture: str | None) -> dict:
             raise ProofError(f"{fn}: manifest sha1 {recorded!r} does not match the file ({digest[:12]}) - edited by hand?")
         parts.append(f"{fn}:{digest[:12]}")
 
-    fixture_bytes = _read(fixture) if fixture else b""
+    # `.gitattributes` is `* text=auto`: the same fixture is checked out with CRLF on
+    # Windows and LF on Linux, so hash the LF bytes or the number depends on the OS.
+    fixture_bytes = _read(fixture).replace(b"\r\n", b"\n") if fixture else b""
     h = hashlib.sha256()
     h.update(fixture_bytes)
     h.update(b"shots:" + ",".join(parts).encode("utf-8"))

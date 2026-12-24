@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -31,6 +31,18 @@ class CampaignIn(BaseModel):
     review_mode: str = Field(default="source_owner", pattern="^(source_owner|manager)$")
     scope: dict = {}
     deadline: datetime | None = None
+
+
+def _utc_naive(value: datetime | None) -> datetime | None:
+    """Store a deadline as UTC-naive: the column is TIMESTAMP WITHOUT TIME ZONE, and
+    PostgreSQL refuses an aware value ("can't subtract offset-naive and offset-aware
+    datetimes"). Same normalisation as apikeys.expires_at. A naive value is taken as
+    already UTC."""
+    if value is None or value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
 def _scope_filters(scope: dict):
     filters = []
     if scope.get("data_source_ids"):
@@ -98,7 +110,7 @@ async def create_campaign(body: CampaignIn, db: DbSession, user: CertAdminUser):
         description=body.description,
         review_mode=body.review_mode,
         scope=json.dumps(body.scope),
-        deadline=body.deadline,
+        deadline=_utc_naive(body.deadline),
         created_by_id=user.id,
     )
     db.add(c)
@@ -142,7 +154,7 @@ async def update_campaign(campaign_id: int, body: CampaignIn, db: DbSession, use
     c.description = body.description
     c.review_mode = body.review_mode
     c.scope = json.dumps(body.scope)
-    c.deadline = body.deadline
+    c.deadline = _utc_naive(body.deadline)
     await append_audit(db, actor_id=user.id, actor_username=user.identity.username or "",
                        action="campaign_updated", entity_type="campaign", entity_id=campaign_id,
                        details={"name": c.name})

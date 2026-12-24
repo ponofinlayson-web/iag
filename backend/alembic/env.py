@@ -6,7 +6,11 @@ from app.core.settings import Settings
 from app.db import Base
 from app.models import *  # noqa: F401,F403 - register all models on Base.metadata
 config = context.config
-if config.config_file_name is not None:
+# `fileConfig` disables every existing logger by default; the migration test
+# harness runs this env.py in-process inside pytest, where that would silence
+# the app's loggers for the rest of the session (alembic's own template: the
+# caller opts out with attributes["configure_logger"] = False).
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 settings = Settings()
 config.set_main_option("sqlalchemy.url", settings.db_url_sync())

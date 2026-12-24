@@ -17,7 +17,7 @@ Three guards, written to hold for every future migration:
 """
 from __future__ import annotations
 
-import os
+import logging
 import sqlite3
 from pathlib import Path
 
@@ -36,6 +36,9 @@ BACKEND = Path(__file__).resolve().parents[1]
 def _alembic() -> Config:
     cfg = Config(str(BACKEND / "alembic.ini"))
     cfg.set_main_option("script_location", str(BACKEND / "alembic"))
+    # env.py must not run fileConfig here: it would disable every existing
+    # logger (the app's included) for the rest of the pytest session.
+    cfg.attributes["configure_logger"] = False
     return cfg
 
 
@@ -46,6 +49,18 @@ def db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("IAG_CONNECTOR_KEY", "x" * 32)
     monkeypatch.chdir(BACKEND)  # alembic.ini prepends "." to sys.path for env.py
     return path
+
+
+def test_running_the_chain_in_process_leaves_the_loggers_alone(db_path: Path):
+    """env.py's fileConfig disables existing loggers unless the caller opts
+    out (N1, review 062). A later test that asserts on caplog - the generic-409
+    constraint log is one - would otherwise see an empty caplog, and a
+    negative assertion would pass vacuously."""
+    probe = logging.getLogger("iag")  # exists before the run, as the app's do in the suite
+    probe.disabled = False
+    command.upgrade(_alembic(), "head")
+    assert not probe.disabled
+    assert not logging.getLogger("app.core.sync_worker").disabled
 
 
 def _sql(path: Path, statement: str, params: tuple = ()) -> list:
@@ -120,15 +135,25 @@ def test_downgrade_then_upgrade_seeds_the_same_again(db_path: Path):
 
 
 def test_upgrade_head_on_an_empty_file_matches_the_models(db_path: Path):
-    """The schema the migrations build == the schema the models declare."""
+    """The schema the migrations build == the schema the models declare, by
+    table and column NAME. Types, nullability, unique constraints and indexes
+    are not compared (a follow-up if that is wanted); the two halves of this
+    file - a model column with no migration, the reverse - are caught."""
     command.upgrade(_alembic(), "head")
     models_path = db_path.parent / "create_all.db"
-    Base.metadata.create_all(create_engine(f"sqlite:///{models_path}"))
+    models_engine = create_engine(f"sqlite:///{models_path}")
+    Base.metadata.create_all(models_engine)
+    models_engine.dispose()
 
     def schema_of(url: str) -> dict[str, set[str]]:
-        insp = inspect(create_engine(url))
-        return {t: {c["name"] for c in insp.get_columns(t)} for t in insp.get_table_names()
-                if t != "alembic_version"}
+        engine = create_engine(url)
+        try:
+            with engine.connect() as conn:
+                insp = inspect(conn)
+                return {t: {c["name"] for c in insp.get_columns(t)} for t in insp.get_table_names()
+                        if t != "alembic_version"}
+        finally:
+            engine.dispose()
 
     migrated = schema_of(f"sqlite:///{db_path}")
     models = schema_of(f"sqlite:///{models_path}")

@@ -9,7 +9,9 @@
 # and every major, is a normal pull request.
 version: 2
 updates:
-  # .github/workflows/*.yml: actions/checkout, actions/setup-node, astral-sh/setup-uv, ...
+  # .github/workflows/*.yml: every `uses:` is a commit SHA with the tag in a trailing comment;
+  # Dependabot moves the SHA and keeps the comment. A pin is only as good as its cooldown:
+  # a release younger than the cooldown is not bumped into the workflows.
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
@@ -17,6 +19,8 @@ updates:
       day: monday
       time: "06:00"
       timezone: UTC
+    cooldown:
+      default-days: 3
     groups:
       github-actions:
         patterns: ["*"]

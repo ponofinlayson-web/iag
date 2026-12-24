@@ -82,6 +82,16 @@ All notable changes to IAG are documented here. Format follows
 
 ### Fixed
 
+- **A SCIM write that loses a uniqueness race answers 409, not 500.** The
+  uniqueness pre-check runs before the write; a second IdP request could commit
+  the same `userName`, `email` or `externalId` between the check and the flush,
+  and the database constraint then escaped as a 500 on `POST`, `PUT` and
+  `PATCH /api/scim/v2/Users`. The constraint is now caught, the session rolled
+  back (the losing request writes no identity and no audit row), and the
+  pre-check re-run to name the attribute: `409 {"detail": "userName already
+  exists"}` in the standard SCIM error envelope, with a generic 409 as the
+  fallback. The pre-check also reads columns instead of entities, which is
+  what lets it run against a session that was just rolled back.
 - **A campaign deadline with a timezone no longer answers 500.** `POST` and
   `PUT /api/campaigns` with an aware `deadline` (`2027-03-31T00:00:00Z` or an
   offset) failed on PostgreSQL (`can't subtract offset-naive and

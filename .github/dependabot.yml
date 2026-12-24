@@ -1,0 +1,71 @@
+# Dependabot: version updates for every dependency surface of the repository.
+# One pull request per ecosystem and week; security updates arrive on their own.
+# A Dependabot pull request is reviewed and merged like any other (CI must be green; main is
+# protected): lockfile, digest and tag bumps are read as diffs; a bump that needs a code change
+# is a normal pull request.
+version: 2
+updates:
+  # .github/workflows/*.yml: actions/checkout, actions/setup-node, astral-sh/setup-uv, ...
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: UTC
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+
+  # Dockerfile: the uv stage tag and the two base images (tag + digest)
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: UTC
+    cooldown:
+      default-days: 3
+    ignore:
+      # a new major of the runtime or the build image is a decision, not an update
+      - dependency-name: python
+        update-types: ["version-update:semver-major"]
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: build
+
+  # frontend/package-lock.json
+  - package-ecosystem: npm
+    directory: "/frontend"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: UTC
+    cooldown:
+      default-days: 3
+    groups:
+      npm:
+        patterns: ["*"]
+    commit-message:
+      prefix: frontend
+
+  # backend/uv.lock (Dependabot supports the uv ecosystem since March 2025)
+  - package-ecosystem: uv
+    directory: "/backend"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: UTC
+    cooldown:
+      default-days: 3
+    groups:
+      uv:
+        patterns: ["*"]
+    commit-message:
+      prefix: backend

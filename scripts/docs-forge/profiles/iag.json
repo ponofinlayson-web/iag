@@ -102,7 +102,8 @@
   },
   "output_dir": "docs/screenshots",
   "proof": {
-    "note": "screenshot proof (proof.py). The capture branch adds fixture = scripts/docs-forge/profiles/iag/seed/fixture.json"
+    "fixture": "scripts/docs-forge/profiles/iag/seed/fixture.json",
+    "note": "screenshot proof (proof.py): sha256 over the fixture bytes and the manifest's shots, written into the guide by export"
   },
   "min_bytes": 8000,
   "viewport": [

@@ -16,8 +16,10 @@ Refuses a stack that already carries a fixture identity (employee id prefix
 E-DOC-): a re-run must never double the data. Never run it against a stack whose
 data matters - it is for the documentation capture and for a disposable review
 environment. The admin password is read from the environment (or --env-file),
-never from argv; nothing secret is printed - the one-time API key value is
-discarded.
+never from argv; an --env-file line is read verbatim (no inline comments: in
+`KEY=value # note` the comment becomes part of the value; surrounding single or
+double quotes are removed); nothing secret is printed - the one-time API key value
+is discarded.
 """
 from __future__ import annotations
 
@@ -147,8 +149,15 @@ def main() -> int:
         print(f"REFUSED: admin login failed ({e})")
         return 1
     existing = admin.call("GET", f"/api/identities?q={urllib.parse.quote(prefix)}&include_inactive=true&page_size=1")
-    if existing.get("total", 0) > 0:
-        print(f"REFUSED: {existing['total']} identit{'y' if existing['total'] == 1 else 'ies'} with prefix {prefix} "
+    total = existing.get("total") if isinstance(existing, dict) else None
+    if total is None:
+        # review 024 H1: the refusal must fail closed - a response without `total`
+        # cannot prove the stack is fresh, so the loader must not proceed
+        print(f"REFUSED: cannot tell whether {args.base_url} carries {prefix}* identities "
+              f"(no 'total' in the identity search response) - apply.py needs a fresh stack")
+        return 1
+    if total > 0:
+        print(f"REFUSED: {total} identit{'y' if total == 1 else 'ies'} with prefix {prefix} "
               f"already exist on {args.base_url} - apply.py needs a fresh stack")
         return 1
     print(f"connected to {args.base_url} as {args.admin_username} (role {me.get('role')}); stack carries no {prefix}* identity")

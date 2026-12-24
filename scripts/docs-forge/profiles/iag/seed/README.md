@@ -11,7 +11,8 @@ docker compose -f compose.yaml -f compose.test.yaml up -d --build
 curl -fsS http://localhost:8091/api/health
 
 # 2. the fixture (reads IAG_BOOTSTRAP_ADMIN_PASSWORD from the environment, or from
-#    the repo's .env; refuses a stack that already carries an E-DOC-* identity)
+#    the repo's .env - the value verbatim, so no inline comment in that line; refuses
+#    a stack that already carries an E-DOC-* identity)
 python scripts/docs-forge/profiles/iag/seed/apply.py --base-url http://localhost:8091
 
 # 3. the capture and the export

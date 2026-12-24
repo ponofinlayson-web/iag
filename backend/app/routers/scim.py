@@ -20,6 +20,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 
 from app.core.apikeys import hash_key, verify_key
 from app.core.audit_service import append_audit
@@ -115,19 +116,31 @@ async def _assert_unique(
         clauses.append(Identity.employee_id == employee_id)
     if not clauses:
         return
-    query = select(Identity).where(or_(*clauses))
+    query = select(Identity.username, Identity.email, Identity.employee_id).where(or_(*clauses))
     if exclude_id is not None:
         query = query.where(Identity.id != exclude_id)
-    hit = (await db.execute(query.limit(1))).scalars().first()
+    # Columns, not entities: after a rollback the identity map holds expired objects
+    # whose lazy refresh cannot run here; a column row never touches the map.
+    hit = (await db.execute(query.limit(1))).first()
     if hit is None:
         return
-    if username and hit.username == username:
+    hit_username, hit_email, hit_employee_id = hit
+    if username and hit_username == username:
         attribute = "userName"
-    elif employee_id and hit.employee_id == employee_id:
+    elif employee_id and hit_employee_id == employee_id:
         attribute = "externalId"
     else:
         attribute = "email"
     raise ScimError(409, f"{attribute} already exists")
+
+
+async def _recheck_and_409(db: AsyncSession, **unique: str | None) -> None:
+    """After a failed flush or commit: the session is in a failed state until
+    rolled back; the winner's row is visible afterwards, so the pre-check can
+    name the attribute. Always raises 409."""
+    await db.rollback()
+    await _assert_unique(db, **unique)
+    raise ScimError(409, "a unique value already exists")
 
 
 def _validate_lengths(username: str | None, email: str | None, external_id: str | None) -> None:
@@ -227,9 +240,16 @@ async def create_user(body: dict, db: DbSession):
         **{k: v for k, v in fields.items() if k in _WRITABLE_FIELDS},
     )
     db.add(ident)
-    await db.flush()
-    await _audit_scim_write(db, ident, "scim_user_created", "create")
-    await db.commit()
+    try:
+        # The constraint can fire at the flush, or inside the audit write (it
+        # flushes too): the whole write after the pre-check is one guarded block.
+        await db.flush()
+        await _audit_scim_write(db, ident, "scim_user_created", "create")
+        await db.commit()
+    except IntegrityError:
+        await _recheck_and_409(
+            db, username=fields.get("username"), email=fields.get("email"), employee_id=external_id
+        )
     return identity_to_scim(ident)
 
 
@@ -237,6 +257,7 @@ async def create_user(body: dict, db: DbSession):
 async def replace_user(scim_id: str, body: dict, db: DbSession):
     ident = await _get_by_scim_id(db, scim_id)
     was_active = ident.is_active
+    ident_id = ident.id  # read before the write: a rollback expires the object
     payload_external_id = body.get("externalId")
     if payload_external_id is not None and payload_external_id != scim_id:
         raise ScimError(
@@ -251,11 +272,18 @@ async def replace_user(scim_id: str, body: dict, db: DbSession):
     await _assert_unique(
         db, username=fields.get("username"), email=fields.get("email"), exclude_id=ident.id
     )
-    for key, value in fields.items():
-        setattr(ident, key, value)
-    await _cascade_deactivation(db, ident, was_active)
-    await _audit_scim_write(db, ident, "scim_user_replaced", "replace")
-    await db.commit()
+    try:
+        for key, value in fields.items():
+            setattr(ident, key, value)
+        await _cascade_deactivation(db, ident, was_active)
+        await _audit_scim_write(db, ident, "scim_user_replaced", "replace")
+        await db.commit()
+    except IntegrityError:
+        # The pending change flushes inside the audit write, so the guard covers
+        # the whole write; the rollback discards the audit row as well.
+        await _recheck_and_409(
+            db, username=fields.get("username"), email=fields.get("email"), exclude_id=ident_id
+        )
     return identity_to_scim(ident)
 
 
@@ -263,17 +291,23 @@ async def replace_user(scim_id: str, body: dict, db: DbSession):
 async def patch_user(scim_id: str, body: dict, db: DbSession):
     ident = await _get_by_scim_id(db, scim_id)
     was_active = ident.is_active
+    ident_id = ident.id  # read before the write: a rollback expires the object
     fields = scim_to_identity_fields(normalize_patch(body))
     if fields:
         _validate_lengths(fields.get("username"), fields.get("email"), None)
         await _assert_unique(
             db, username=fields.get("username"), email=fields.get("email"), exclude_id=ident.id
         )
-        for key, value in fields.items():
-            setattr(ident, key, value)
-        await _cascade_deactivation(db, ident, was_active)
-        await _audit_scim_write(db, ident, "scim_user_patched", "patch")
-        await db.commit()
+        try:
+            for key, value in fields.items():
+                setattr(ident, key, value)
+            await _cascade_deactivation(db, ident, was_active)
+            await _audit_scim_write(db, ident, "scim_user_patched", "patch")
+            await db.commit()
+        except IntegrityError:
+            await _recheck_and_409(
+                db, username=fields.get("username"), email=fields.get("email"), exclude_id=ident_id
+            )
     return identity_to_scim(ident)
 
 

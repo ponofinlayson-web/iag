@@ -12,7 +12,7 @@ for getting running.
 ## What it does
 
 - **Identity ingestion** — CSV uploads and live connectors (LDAP/AD, Microsoft
-  Entra ID, SQL, CSV-on-URL) normalize accounts and access into a stable
+  Entra ID, SQL) normalize accounts and access into a stable
   entitlement catalog. Re-syncs refresh; they never duplicate.
 - **Identity and user administration** — add people by hand in Identities or
   with a login in one step in Users, edit them with a field-by-field audit

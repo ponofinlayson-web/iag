@@ -219,6 +219,15 @@ All notable changes to IAG are documented here. Format follows
   definition (it is the published copy and can lag); CONTRIBUTING and AGENTS
   point at the guide for the test count instead of carrying their own
   (§8.2: 361 → 363). MDX regenerated with `forge export`.
+- No CSV-on-URL connector exists, and the docs no longer say it does
+  (2026-12-23). `backend/app/core/connectors.py` registers LDAP, Entra ID and
+  SQL adapters only, and the git history holds no other
+  (`git log -S CsvAdapter -- backend` is empty); CSV and XLSX sources are
+  upload-only by design (`POST /api/sources/{id}/sync` answers 400 for them).
+  The guide overview, §4.3 and its connector list, the README feature list and
+  the marketing site now name the three live connectors. The `[0.3.0]` entry
+  below still lists CSV-on-URL and is left as written; this note is the
+  correction. MDX regenerated.
 - Admin guide 4.2 / 4.10 / 7: "off means off" across every path (Identities,
   API, SCIM), status is never changed by omission on `PUT`, who can act on
   whom (`certification_admin` exposure; keep two system admins), a re-enabled

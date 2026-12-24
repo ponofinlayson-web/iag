@@ -33,3 +33,6 @@ docs-site/mintlify-dev*.err
 smtp_sink.err
 smtp_sink.out
 smtp_sink_log.jsonl
+
+# default output of a local UI walkthrough run (scripts/e2e)
+/shots/

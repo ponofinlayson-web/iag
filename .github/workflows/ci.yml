@@ -49,3 +49,57 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  ui-walkthrough:
+    # Non-required until it has been green five runs in a row (TASKS #4):
+    # a browser job on a fresh compose stack must not block pull requests.
+    name: UI walkthrough (Playwright, non-required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # One run per ref at a time: a new push cancels the superseded run instead
+    # of racing two browser jobs (review 015, W3).
+    concurrency:
+      group: ui-walkthrough-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright
+        working-directory: scripts/e2e
+        run: |
+          pip install -r requirements.txt
+          playwright install --with-deps chromium
+
+      - name: Start a fresh stack
+        run: |
+          python scripts/gen_env.py
+          docker compose up -d --build
+
+      - name: Wait for the API
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8090/api/health; then echo; exit 0; fi
+            sleep 5
+          done
+          echo "API did not come up within 5 minutes" >&2
+          docker compose logs --tail 50 iag-migrate iag-app-1
+          exit 1
+
+      - name: Run the walkthrough
+        run: python scripts/e2e/ui_walkthrough.py
+
+      - name: Keep screenshots and the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-walkthrough
+          path: shots/ui-walkthrough
+          if-no-files-found: ignore
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v

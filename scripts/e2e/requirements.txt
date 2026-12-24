@@ -1,0 +1,3 @@
+# Exact on purpose: "green five runs in a row" needs a frozen browser version
+# (review 015, W3). 1.66.1 is the version of the 22/22 local run.
+playwright==1.66.1

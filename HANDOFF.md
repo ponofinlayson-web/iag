@@ -455,10 +455,15 @@ Q8 (documentation accuracy audit, 2026-12-23 - user: "Is all documentation
      public docs = the published copy (can lag). Guide header names the
      2026-12-23 session; new Appendix C (363 tests, Playwright 22/22 on
      af101e3, migration 0010, stack figures from collect-evidence.ps1);
-     03-identities / 11-users re-captured from the af101e3 build with the
-     new `forge.py capture --only`; the other 15 are unchanged since
-     2026-08-28 (Sources list UI verified unchanged). `forge export` no
-     longer rewrites docs.json when the nav is unchanged.
+     03-identities / 04-sources / 05-entitlements / 11-users re-captured
+     from the af101e3 build with the new `forge.py capture --only`; the
+     other 13 are unchanged since 2026-08-28 - a FULL capture was taken
+     and reviewed frame by frame (G:\iag-test\shots-full, profile
+     forge-full.json): this clone has thin campaign/review/SoD data (empty
+     review queue, no SoD rules, 0 pending reviews, API keys all revoked,
+     audit page 1 = our own logins), so the 2026-08 frames stay for those
+     unchanged screens. `forge export` no longer rewrites docs.json when
+     the nav is unchanged.
    - CodeQL on PR #23 had a NEW high alert nobody had seen (the earlier
      "no CI checks configured" note was wrong - CI runs; CodeQL's check
      was failing): polynomial ReDoS in the e-mail shape check

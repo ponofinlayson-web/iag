@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-23T18:35:54",
+ "generated": "2026-12-23T19:09:21",
  "base": "http://localhost:8091",
  "shots": [
   {
@@ -19,13 +19,13 @@
   },
   {
    "file": "04-sources.png",
-   "bytes": 73236,
-   "sha1": "353a24d1cc4f"
+   "bytes": 57792,
+   "sha1": "def8ccbdbe01"
   },
   {
    "file": "05-entitlements.png",
-   "bytes": 114037,
-   "sha1": "b2d0b39ff1dc"
+   "bytes": 116126,
+   "sha1": "0cb7aebaf675"
   },
   {
    "file": "06-campaigns.png",
@@ -54,8 +54,8 @@
   },
   {
    "file": "11-users.png",
-   "bytes": 79187,
-   "sha1": "0c0a67e84bca"
+   "bytes": 79247,
+   "sha1": "c5aebc1eb911"
   },
   {
    "file": "12-reminders-outbox.png",
@@ -92,6 +92,9 @@
  "problems": [],
  "recaptured": [
   "03-identities",
+  "04-sources",
+  "05-entitlements",
   "11-users"
- ]
+ ],
+ "note": "other shots unchanged since the 2026-08-28 run (richer campaign/review/SoD data on that stack)"
 }

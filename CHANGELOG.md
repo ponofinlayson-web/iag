@@ -212,8 +212,9 @@ All notable changes to IAG are documented here. Format follows
 - Documentation accuracy pass (2026-12-23). The guide called sessions JWTs;
   they are HMAC-signed stateless tokens that carry the login's session
   version. Its validation header and the new Appendix C cover the
-  2026-12-23 session, and the Identities / Users screenshots are re-captured
-  from the current build (`docs-forge capture --only`). README lists identity
+  2026-12-23 session, and the Identities / Users / Sources / Entitlements
+  screenshots are re-captured from the current build (`docs-forge capture
+  --only`). README lists identity
   and user administration and no longer calls the public site "current" by
   definition (it is the published copy and can lag); CONTRIBUTING and AGENTS
   point at the guide for the test count instead of carrying their own

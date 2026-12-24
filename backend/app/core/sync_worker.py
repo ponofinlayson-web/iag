@@ -17,11 +17,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit_service import append_audit
+from app.core.counters import ENTITLEMENTS, next_id
 from app.models.entitlement import Entitlement
 from app.models.identity import Identity, utcnow
 from app.models.source import Account, DataSource
@@ -207,9 +208,7 @@ async def _apply_snapshot(
             )
         ).scalars().first()
         if ent is None:
-            seq = (
-                await session.execute(select(func.count()).select_from(Entitlement))
-            ).scalar_one() + 1
+            seq = await next_id(session, ENTITLEMENTS)
             ent = Entitlement(
                 data_source_id=source.id,
                 catalog_id=f"ENT-{seq:05d}",

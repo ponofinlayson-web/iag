@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-23T19:09:21",
+ "generated": "2026-12-24T02:36:07",
  "base": "http://localhost:8091",
  "shots": [
   {
@@ -9,92 +9,85 @@
   },
   {
    "file": "02-dashboard.png",
-   "bytes": 27106,
-   "sha1": "ef4c0838b648"
+   "bytes": 25740,
+   "sha1": "108517fa3686"
   },
   {
    "file": "03-identities.png",
-   "bytes": 73988,
-   "sha1": "b1864ecc904e"
+   "bytes": 72324,
+   "sha1": "844d84639f8f"
   },
   {
    "file": "04-sources.png",
-   "bytes": 57792,
-   "sha1": "def8ccbdbe01"
+   "bytes": 45083,
+   "sha1": "435d318311ad"
   },
   {
    "file": "05-entitlements.png",
-   "bytes": 116126,
-   "sha1": "0cb7aebaf675"
+   "bytes": 78466,
+   "sha1": "67077714c052"
   },
   {
    "file": "06-campaigns.png",
-   "bytes": 60498,
-   "sha1": "bbead123e5c5"
+   "bytes": 30294,
+   "sha1": "83720823d140"
   },
   {
    "file": "07-risk.png",
-   "bytes": 107334,
-   "sha1": "e52beece555f"
+   "bytes": 276019,
+   "sha1": "54e4e683b377"
   },
   {
    "file": "08-sod.png",
-   "bytes": 48585,
-   "sha1": "7bf735c2801f"
+   "bytes": 46171,
+   "sha1": "c762526babe6"
   },
   {
    "file": "09-remediation.png",
-   "bytes": 153604,
-   "sha1": "675c4ce216ce"
+   "bytes": 121029,
+   "sha1": "3d326a7eb582"
   },
   {
    "file": "10-api-keys.png",
-   "bytes": 55169,
-   "sha1": "18a1975a7413"
+   "bytes": 40188,
+   "sha1": "a208c81d0015"
   },
   {
    "file": "11-users.png",
-   "bytes": 79247,
-   "sha1": "c5aebc1eb911"
+   "bytes": 82394,
+   "sha1": "be93f48b59e0"
   },
   {
    "file": "12-reminders-outbox.png",
-   "bytes": 293504,
-   "sha1": "5e6a6b1e7775"
+   "bytes": 109021,
+   "sha1": "4c07fea3bbd7"
   },
   {
    "file": "13-reviews.png",
-   "bytes": 212034,
-   "sha1": "eae06cb3c951"
+   "bytes": 70440,
+   "sha1": "e9002685c1f4"
   },
   {
    "file": "14-audit.png",
-   "bytes": 190401,
-   "sha1": "ed0c47450f2c"
+   "bytes": 163903,
+   "sha1": "8d3bde336a77"
   },
   {
    "file": "15-campaign-detail.png",
-   "bytes": 30031,
-   "sha1": "4769d9af6e18"
+   "bytes": 33838,
+   "sha1": "55315ec4c2c5"
   },
   {
    "file": "16-campaign-report.png",
-   "bytes": 68219,
-   "sha1": "3e7a6646e66a"
+   "bytes": 111998,
+   "sha1": "0f79d01673dc"
   },
   {
    "file": "17-theme-dark.png",
-   "bytes": 27082,
-   "sha1": "85bc051ab651"
+   "bytes": 26042,
+   "sha1": "a3ddea6151a0"
   }
  ],
  "ok": true,
- "problems": [],
- "recaptured": [
-  "03-identities",
-  "04-sources",
-  "05-entitlements",
-  "11-users"
- ],
- "note": "other shots unchanged since the 2026-08-28 run (richer campaign/review/SoD data on that stack)"
+ "problems": []
 }

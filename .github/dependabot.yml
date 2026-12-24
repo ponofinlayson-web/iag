@@ -1,8 +1,12 @@
 # Dependabot: version updates for every dependency surface of the repository.
-# One pull request per ecosystem and week; security updates arrive on their own.
+# One pull request per ecosystem and week for MINOR and PATCH updates; a MAJOR upgrade is never
+# folded into the group - it arrives as its own pull request, because a major is a decision, not
+# an update. Security updates arrive on their own.
+# Two vocabularies in one file: groups.<name>.update-types take minor/patch/major, ignore: takes
+# version-update:semver-* (dependabot-core semver_grouping_rules.rb:65-67 checks the bare words).
 # A Dependabot pull request is reviewed and merged like any other (CI must be green; main is
-# protected): lockfile, digest and tag bumps are read as diffs; a bump that needs a code change
-# is a normal pull request.
+# protected): lockfile, digest and tag bumps are read as diffs; a bump that needs a code change,
+# and every major, is a normal pull request.
 version: 2
 updates:
   # .github/workflows/*.yml: actions/checkout, actions/setup-node, astral-sh/setup-uv, ...
@@ -16,6 +20,9 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+        # a group takes every update type by default; a major action (v4 -> v7) is kept apart
+        # groups take the BARE words (minor, patch, major); only ignore:/allow: take version-update:semver-*
+        update-types: ["minor", "patch"]
     commit-message:
       prefix: ci
 
@@ -51,6 +58,9 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+        # a framework major (react 18 -> 19, vite 6 -> 8) is a migration, never a weekly bump
+        # groups take the BARE words (minor, patch, major); only ignore:/allow: take version-update:semver-*
+        update-types: ["minor", "patch"]
     commit-message:
       prefix: frontend
 
@@ -67,5 +77,8 @@ updates:
     groups:
       uv:
         patterns: ["*"]
+        # a runtime major (bcrypt 5 -> 6, a framework minor that acts as one) is reviewed on its own
+        # groups take the BARE words (minor, patch, major); only ignore:/allow: take version-update:semver-*
+        update-types: ["minor", "patch"]
     commit-message:
       prefix: backend

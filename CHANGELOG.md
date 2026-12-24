@@ -68,10 +68,19 @@ All notable changes to IAG are documented here. Format follows
 
 ### Build
 
+- **`passlib` is no longer a dependency.** It was declared in
+  `backend/pyproject.toml` but never imported: passwords are hashed with
+  `bcrypt` directly, with an explicit 72-byte truncation
+  (`core/security.py`), and `hashlib.scrypt` is the fallback. A release of
+  a dead dependency no longer produces a Dependabot pull request (its
+  1.7.4 -> 1.9.6 bump rode in with the backend group).
+
 - **Dependencies move only through reviewed pull requests.** Dependabot
   (`.github/dependabot.yml`) opens one pull request per ecosystem and week for
-  GitHub Actions, the Dockerfile images, `frontend/package-lock.json` and
-  `backend/uv.lock` (security updates arrive on their own) and waits three days
+  the minor and patch updates of GitHub Actions, the Dockerfile images,
+  `frontend/package-lock.json` and `backend/uv.lock` (security updates arrive
+  on their own; a major upgrade is never folded into the weekly group - it
+  arrives as its own pull request) and waits three days
   after a release before proposing it (`cooldown`). The Dockerfile pins `uv`
   (`ghcr.io/astral-sh/uv:0.14.0`) and its base images by tag and digest
   instead of `uv:latest`; CI installs the same uv version

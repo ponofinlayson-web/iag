@@ -392,7 +392,7 @@ Q5 (product gap, NOT a bug — needs a decision): one Account carries exactly
    Do NOT do this casually.
 Q6 (push - authorised 2026-12-23: "have OpenHands review and implement any
    feedback which improves the finished product. Then push the PR"):
-   branch `hardening/upload-crash-source-update-auth-gate` PUSHED, __PR__.
+   branch `hardening/upload-crash-source-update-auth-gate` PUSHED, PR #23 - https://github.com/ponofinlayson-web/iag/pull/23.
    Commits (code: 01bca34, aa0e7e1, 9bdc6f4, 91bad78, 0f060e9 - LDAP
    DN-first search, f5cfcfa - local identity/user creation, 1d4adc0 -
    review round 5 fixes, 3d3f905 - verification-pass fixes; the rest are
@@ -688,7 +688,7 @@ packaging (v0.1 tag + notes) - user's call on priority.
   [V] 0010 proven on fresh + existing SQLite volumes and applied to the
   cloned Postgres stack (8091, nobody logged out); [V] Playwright 22/22 on
   a fresh 8092 stack (A12b now asserts the old cookie stays dead). PASS I
-  verification of 1d4adc0: 1 blocker (CSV import update rows were not flushed under autoflush=False, so later duplicate/cycle checks read stale state) + 5 should-fix (PUT e-mail rule only on change, bump on re-enable, PUT race 409, reveal-dialog error, guide wording), all fixed in 3d3f905 - 361 tests. Pushed + PR: __PR__.
+  verification of 1d4adc0: 1 blocker (CSV import update rows were not flushed under autoflush=False, so later duplicate/cycle checks read stale state) + 5 should-fix (PUT e-mail rule only on change, bump on re-enable, PUT race 409, reveal-dialog error, guide wording), all fixed in 3d3f905 - 361 tests. Pushed + PR: PR #23 - https://github.com/ponofinlayson-web/iag/pull/23.
 - Playwright (user: "virtual browsing would be the most human-like
   approach"): dedicated venv G:\iag-test\.venv-ui (Python 3.14, chromium
   161), script G:\iag-test\ui_human_test.py (22 acts, screenshots in

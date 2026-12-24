@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from app.core.settings import Settings
 from app.core.scim import ScimError
 from app.routers import apikeys, audit, auth, campaigns, dashboard, entitlements, identities, remediation, reminders, reviews, risk, scim, sod, sources, syncs, users
+from app.routers.scim import ScimJsonResponse
 settings = Settings()
 settings.validate_secrets()
 settings.validate_smtp()
@@ -96,8 +97,8 @@ app.include_router(scim.admin_router)
 
 @app.exception_handler(ScimError)
 async def scim_error_handler(request: Request, exc: ScimError) -> JSONResponse:
-    """RFC 7644 error envelope for every SCIM-surface failure."""
-    return JSONResponse(status_code=exc.status, content=exc.envelope(), headers=exc.headers)
+    """RFC 7644 error envelope for every SCIM-surface failure, in the SCIM media type."""
+    return ScimJsonResponse(status_code=exc.status, content=exc.envelope(), headers=exc.headers)
 
 
 @app.exception_handler(RequestValidationError)
@@ -113,7 +114,8 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
         first = exc.errors()[0] if exc.errors() else {}
         where = ".".join(str(p) for p in first.get("loc", []))
         envelope = ScimError(400, f"Invalid request body at {where}: {first.get('msg', 'validation error')}")
-        return JSONResponse(status_code=envelope.status, content=envelope.envelope())
+        response_class = ScimJsonResponse if request.url.path.startswith("/api/scim/v2/") else JSONResponse
+        return response_class(status_code=envelope.status, content=envelope.envelope())
     response = await request_validation_exception_handler(request, exc)
     detail = json.loads(response.body)["detail"]
     if isinstance(detail, list):

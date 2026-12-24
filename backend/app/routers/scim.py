@@ -19,6 +19,7 @@ import secrets
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
@@ -53,6 +54,14 @@ _WRITABLE_FIELDS = (
 )
 
 
+class ScimJsonResponse(JSONResponse):
+    """Every /api/scim/v2 response, 2xx and the error envelopes alike, carries
+    RFC 7644's media type (s3.1: "The media type of the HTTP request body and
+    response body is application/scim+json"). The admin endpoints under
+    /api/scim (config, token) are the console's and stay application/json."""
+    media_type = "application/scim+json"
+
+
 async def require_scim_token(request: Request, db: DbSession) -> None:
     """SCIM bearer gate: one installation token, constant-time compare.
 
@@ -84,7 +93,8 @@ async def require_scim_token(request: Request, db: DbSession) -> None:
 
 
 router = APIRouter(prefix="/api/scim/v2", tags=["scim"],
-                   dependencies=[Depends(require_scim_token)])
+                   dependencies=[Depends(require_scim_token)],
+                   default_response_class=ScimJsonResponse)
 
 
 async def _get_by_scim_id(db: AsyncSession, scim_id: str) -> Identity:

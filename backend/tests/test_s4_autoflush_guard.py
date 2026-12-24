@@ -1,4 +1,6 @@
-"""S4 guard: no query may read a row that `db.add()` queued and nothing flushed.
+"""S4 guard: within one function, no query may read a row that `db.add()`
+queued and nothing flushed - in textual order, on sessions named db/session
+(two limits; see "Two limits" below).
 
 The project runs every session with `autoflush=False` (app/db.py). Under
 that flag an object added with `session.add()` is invisible to SELECTs until
@@ -28,6 +30,15 @@ The checker is order-sensitive within a function body: a query that follows an a
 flush/commit/rollback between them is a violation. Calls to helper functions are treated as opaque: a
 helper whose name says it flushes (`_flush_or_409`, `append_audit`, `flush`) clears the pending state,
 because the audit established that it does.
+
+Two limits, so nobody reads the guard as more than it is. (a) The order is TEXTUAL inside one
+function: a loop whose body SELECTs before its add (SELECT -> add -> flush, the upload_csv shape)
+is seen only through that flush - remove the flush and the guard stays green. No such loop exists
+today (the five loops with an add were read: remediation_trigger.py:128, sync_worker.py:96,
+risk.py:61, campaigns.py:116, campaigns.py:297 - none queries inside the loop body). (b) A session
+is recognised by its NAME (db, session, async_session, tx); a session under another name is not
+checked at all - `test_every_session_parameter_is_named_for_the_guard` pins the convention so a
+new name fails loudly instead of escaping the guard.
 
 Red proof in the real tree (2026-12-24): a SELECT for the row planted directly after `db.add(u)` in
 `routers/users.py create_user` -> the guard fails with
@@ -96,7 +107,10 @@ def _is_flush(node: ast.AST) -> bool:
     method, recv = _call_name(node)
     if recv in _SESSION_NAMES and method in {"flush", "commit", "rollback"}:
         return True
-    return method in _FLUSHING_HELPERS  # helper whose contract is "flushes"
+    # A helper whose contract is "flushes", as a BARE call only: a receiver
+    # here would be an object's method (file.flush(), response.flush()), which
+    # says nothing about the session.
+    return recv == "" and method in _FLUSHING_HELPERS
 
 
 def _calls_in_source_order(fn: ast.AST) -> list[ast.Call]:
@@ -196,6 +210,54 @@ async def create_user(db, name):
     return existing
 '''
     assert _violations_in(good, "good.py") == []
+
+
+def test_an_objects_flush_method_is_not_a_session_flush():
+    """N2: `response.flush()` clears nothing - only the session's own flush or a
+    bare flushing helper does."""
+    bad = '''
+async def handler(db, response):
+    db.add(User(name=name))
+    await response.flush()
+    existing = (await db.execute(select(User).where(User.name == name))).scalar_one_or_none()
+    return existing
+'''
+    assert len(_violations_in(bad, "bad.py")) == 1
+
+
+def test_allowlist_suppresses_a_named_site_with_a_reason():
+    """N3: the suppression branch is exercised on an entry-shaped example (the
+    real ALLOWLIST is empty; a copy stands in)."""
+    bad = '''
+async def create_user(db, name):
+    db.add(User(name=name))
+    existing = (await db.execute(select(User).where(User.name == name))).scalar_one_or_none()
+    return existing
+'''
+    import test_s4_autoflush_guard as mod
+    saved = dict(mod.ALLOWLIST)
+    try:
+        mod.ALLOWLIST[("bad.py", "create_user")] = "audited: the query reads another table"
+        assert _violations_in(bad, "bad.py") == []
+    finally:
+        mod.ALLOWLIST.clear()
+        mod.ALLOWLIST.update(saved)
+    assert len(_violations_in(bad, "bad.py")) == 1
+
+
+def test_every_session_parameter_is_named_for_the_guard():
+    """N1(b): the checker recognises a session by name (db/session/...); a new
+    name would escape it. Pin the convention so that fails loudly, here."""
+    offenders = []
+    for rel, src in _app_sources():
+        for fn in ast.walk(ast.parse(src)):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs:
+                ann = ast.unparse(a.annotation) if a.annotation else ""
+                if ann in ("AsyncSession", "DbSession") and a.arg not in _SESSION_NAMES:
+                    offenders.append(f"{rel}:{fn.name}({a.arg}: {ann})")
+    assert not offenders, "a session under a name the guard does not know: " + "; ".join(offenders)
 
 
 def test_checker_ignores_python_sets_and_other_receivers():

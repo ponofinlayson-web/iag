@@ -6,6 +6,44 @@ All notable changes to IAG are documented here. Format follows
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.4.0] - 2026-12-24
+
+First tag since v0.3.0 (2026-08-24). It covers everything recorded under the
+untagged 0.3.1 entry below and the December 2026 hardening: identity
+management from the Identities and Users tabs, source update and connector
+clear, a server-side auth gate, LDAP DN-first search, and the fixes the
+verification pass found (CSV import, sessions, audit, a ReDoS in the e-mail
+check). The quoted build, health and test lines of the tag are in the admin
+guide's release appendix and in `HANDOFF.md`.
+
+### Changed (release and pipeline)
+
+- **CI** (#26): every job carries `timeout-minutes` (20 backend, 15
+  frontend) and the test step runs without `-x`, so a red run prints the
+  whole failure list and a green run prints the full count.
+- **docs-forge `publish` owns only what it produces.** It copies the page
+  and the screenshots into the docs repo, formats the page as that repo's
+  CI does (prettier; the content is verified letter-for-letter before it
+  is written) and commits on a `docs/publish-<date>-<sha>` branch for a
+  pull request. The old mirror replaced the whole repo - it would have
+  deleted `.github/` and `LICENSE` (found in the 2026-12-24 review; last
+  run 2026-08-28, before those existed) - and pushed to the default branch
+  with a token in the URL. The host-side `publish_docs.py` helper is
+  retired; its checks live in `forge.py` now.
+- **Release checklist** added: `docs/release-checklist.md`.
+- **Version surfaces** at 0.4.0: `pyproject.toml` and `uv.lock`,
+  `package.json` and its lock, `main.py` (FastAPI title, `/api/health`),
+  `README.md`, `SECURITY.md`, the admin guide's title and release appendix.
+
+### Docs
+
+- **CSV-on-URL is not a feature.** No such connector exists (connectors:
+  ldap, entra, sql); csv/xlsx are upload-only. An earlier guide revision
+  listed it; #24 corrected the guide, README and docs export, and the
+  roadmap records it as deliberately dropped (2026-12-24).
+
 ### Fixed
 
 - **The hand-entered e-mail shape check backtracked quadratically** (CodeQL
@@ -249,6 +287,10 @@ All notable changes to IAG are documented here. Format follows
   logins) and the Users tab's *New person* mode; test count 337 → 347.
 
 ## [0.3.1] - 2026-08-29
+
+Never tagged: these changes were on `main` from 2026-08-29 and ship in the
+`v0.4.0` tag. The entry stays as written.
+
 ### Added
 
 - MIT license - the project is now open source under MIT, copyright

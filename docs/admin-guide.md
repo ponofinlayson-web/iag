@@ -1,4 +1,4 @@
-# IAG Administrator Guide — v0.3.0 (Validated Current State)
+# IAG Administrator Guide — v0.4.0 (Validated Current State)
 
 > **About this document.** This guide documents the *current state* of IAG as
 > actually verified — not as designed. Every screenshot is a real capture from
@@ -128,7 +128,7 @@ and network. The original stack keeps running untouched **[V]**.
 
 ## 4. The admin interface — view by view
 
-All screenshots below are live captures from v0.3.0 with real proof data
+All screenshots below are live captures from pre-0.4.0 builds with real proof data
 loaded (identities, sources, connectors, campaigns, remediation actions,
 e-mails, audit history). They come from the 2026-08-28 capture run, except
 the Identities, Users, Sources and Entitlements screens, re-captured on
@@ -658,7 +658,7 @@ the same image with a fresh database. Figures are copied from tool output.
 | API keys / users | 3 / 5 |
 | Screenshots | `03-identities.png`, `04-sources.png`, `05-entitlements.png` and `11-users.png` re-captured from this build (`docs-forge capture --only`); the other 13 are unchanged since 2026-08-28. A full capture was taken and reviewed frame by frame: this clone's thinner campaign, review and SoD data made those pages (empty queue, no rules) less illustrative than the 2026-08 frames of the same, unchanged screens |
 
-Fixes contributed during validation are listed under `[Unreleased]` in
+Fixes contributed during validation are listed under `[0.4.0]` in
 `CHANGELOG.md`: one deactivation cascade that also ends sessions for good
 (migration `0010`), the CSV import row report and per-row flush, 409 instead
 of 500 on duplicates and races, and a linear-time e-mail shape check

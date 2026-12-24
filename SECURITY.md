@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-IAG has one supported line: the latest release on `main` (currently v0.3.0).
+IAG has one supported line: the latest release on `main` (currently v0.4.0).
 Security fixes land on `main` and ship with the next release; there are no
 backport branches.
 

@@ -3,7 +3,7 @@
 CLI: forge.py run <profile.json> [--skip ...] [--commit] [--publish]
      forge.py capture <profile.json> [--base-url URL] [--only shot-name ...]
      forge.py export <profile.json> [--slug name]
-     forge.py publish <profile.json>
+     forge.py publish <profile.json> [--branch name] [--push]
 
 Landed from the mirrors engine (D:/mirrors); the 2026-08-26 run produced the
 current pages - see docs/screenshots/forge-report.json for that run.
@@ -15,9 +15,13 @@ Design rules (paid for on 2026-08-26, see AGENTS.md):
   (public/ is not served), dev server caches its manifest (restart required)
 - secrets live in env files referenced by the profile, never in the repo
 - relative paths in a profile resolve against its "root", not the CWD
+- publish owns ONLY the files it produces (the page + screenshots) in the
+  public repo; everything else there is never deleted or overwritten, and
+  the publish goes to a branch for a PR - never straight to the default
+  branch (paid for 2026-12-23: a mirror-style publish wiped .github and
+  LICENSE from the docs repo)
 """
 import argparse
-import fnmatch
 import hashlib
 import json
 import os
@@ -180,9 +184,13 @@ def _merge_nav(site: str, slug: str, group: str) -> None:
         f.write("\n")
 
 
+def _slug(profile: dict, slug: str | None) -> str:
+    return slug or profile.get("slug") or profile.get("name", "project") + "-admin"
+
+
 def export_mintlify(profile: dict, slug: str | None = None) -> dict:
     site = profile["site_dir"]
-    slug = slug or profile.get("slug") or profile.get("name", "project") + "-admin"
+    slug = _slug(profile, slug)
     guide, shots_dir = profile["guide_file"], profile["output_dir"]
 
     os.makedirs(os.path.join(site, "screenshots"), exist_ok=True)  # ROOT, not public/
@@ -209,45 +217,122 @@ def export_mintlify(profile: dict, slug: str | None = None) -> dict:
 
 
 # ---------------------------------------------------------------- publish ---
-def publish_site(profile: dict) -> dict:
-    """Mirror site_dir into the public docs-only repo, commit, push (Option B)."""
+def _managed_files(site: str, slug: str) -> list[str]:
+    """Paths (relative to site_dir AND to the publish repo) that the forge
+    owns: the exported page and the screenshots. Nothing else in the
+    publish repo is ever written, formatted or deleted."""
+    files = [slug + ".mdx"]
+    shots = os.path.join(site, "screenshots")
+    if os.path.isdir(shots):
+        files += ["screenshots/" + fn for fn in sorted(os.listdir(shots))
+                  if fn.endswith(".png") or fn == "manifest.json"]
+    return files
+
+
+def _alnum(text: str) -> str:
+    """Letters and digits only: a formatter may move whitespace and markup,
+    never content. The frontmatter is skipped - it carries today's date."""
+    t = text.replace("\r\n", "\n")
+    if t.startswith("---\n"):
+        end = t.find("\n---\n", 4)
+        t = t[end + 5:] if end != -1 else t
+    return "".join(ch.lower() for ch in t if ch.isalnum())
+
+
+def _npx(repo: str, *args: str, text: str | None = None) -> subprocess.CompletedProcess:
+    env = dict(os.environ)
+    if os.name == "nt":
+        env["PATH"] = r"C:\Program Files\nodejs;" + env["PATH"]
+    npx = "npx.cmd" if os.name == "nt" else "npx"
+    return subprocess.run([npx, "--yes", "prettier@3", *args], cwd=repo, env=env,
+                          capture_output=True, text=True, encoding="utf-8", input=text)
+
+
+def _format_like_ci(repo: str, rel: str, text: str) -> str:
+    """Format `text` as the publish repo's CI does (prettier, stdin mode) and
+    prove the content survived: the alnum streams must be identical."""
+    r = _npx(repo, "--stdin-filepath", rel, text=text)
+    if r.returncode != 0:
+        raise SystemExit(f"prettier failed on {rel}: {(r.stdout + r.stderr).strip()[-400:]}")
+    if _alnum(text) != _alnum(r.stdout):
+        raise SystemExit(f"prettier changed the content of {rel} - not publishing")
+    return r.stdout
+
+
+def publish_site(profile: dict, slug: str | None = None, branch: str | None = None,
+                 push: bool = False) -> dict:
+    """Copy the forge's OWN files into the public docs repo and commit them
+    on a branch - never on the publish branch itself.
+
+    The publish repo keeps everything the forge does not produce (.github,
+    LICENSE, docs.json, other pages): none of it is deleted or overwritten.
+    Only a file the forge published before may be removed (a renamed
+    screenshot). Open the PR from the branch this returns; `push` pushes
+    that branch to origin, nothing else."""
     pub = profile["git"]["publish"]
     site, repo = profile["site_dir"], pub["repo"]
     if not os.path.isdir(os.path.join(repo, ".git")):
         raise SystemExit(f"publish repo {repo} is not a git clone - clone it first")
+    dirty = subprocess.run(["git", "-C", repo, "status", "--porcelain"],
+                           capture_output=True, text=True).stdout.strip()
+    if dirty:
+        raise SystemExit(f"publish repo {repo} has uncommitted changes - commit or stash first")
 
-    keep = {".git", "README.md", "CNAME"}
-    skip = ("mint-*.out", "mint-*.err", "mintlify-dev*.out", "mintlify-dev*.err", ".DS_Store")
-    for name in os.listdir(repo):
-        if name in keep:
-            continue
-        p = os.path.join(repo, name)
-        shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
-    for name in os.listdir(site):
-        if any(fnmatch.fnmatch(name, pat) for pat in skip):
-            continue
-        s = os.path.join(site, name)
-        if os.path.isdir(s):
-            shutil.copytree(s, os.path.join(repo, name), dirs_exist_ok=True)
+    slug = _slug(profile, slug)
+    managed = _managed_files(site, slug)
+    if not os.path.isfile(os.path.join(site, managed[0])):
+        raise SystemExit(f"{managed[0]} missing in {site} - run export first")
+
+    removed = []
+    dst_shots = os.path.join(repo, "screenshots")
+    if os.path.isdir(dst_shots):
+        for fn in sorted(os.listdir(dst_shots)):
+            if (fn.endswith(".png") or fn == "manifest.json") and "screenshots/" + fn not in managed:
+                os.remove(os.path.join(dst_shots, fn))
+                removed.append("screenshots/" + fn)
+    copied = []
+    for rel in managed:
+        src, dst = os.path.join(site, rel), os.path.join(repo, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if rel == managed[0] and pub.get("format") == "prettier":
+            with open(src, encoding="utf-8-sig") as f:
+                text = _format_like_ci(repo, rel, f.read())
+            with open(dst, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
         else:
-            shutil.copy2(s, os.path.join(repo, name))
+            shutil.copy2(src, dst)
+        copied.append(rel)
 
-    subprocess.run(["git", "-C", repo, "add", "-A"], capture_output=True)
-    src = subprocess.run(["git", "-C", profile["git"]["repo"], "rev-parse", "--short", "HEAD"],
-                         capture_output=True, text=True)
-    sha = src.stdout.strip()
-    r = subprocess.run(["git", "-C", repo, "commit", "-m",
-                        f"docs: forge publish {date.today().isoformat()} from iag@{sha}"],
+    subprocess.run(["git", "-C", repo, "fetch", "-q", "origin"], capture_output=True)
+    base = pub.get("branch", "main")
+    sha = subprocess.run(["git", "-C", profile["git"]["repo"], "rev-parse", "--short", "HEAD"],
+                         capture_output=True, text=True).stdout.strip()
+    branch = branch or f"docs/publish-{date.today().isoformat()}-{sha}"
+    on = subprocess.run(["git", "-C", repo, "checkout", "-q", "-B", branch, f"origin/{base}"],
+                        capture_output=True, text=True)
+    if on.returncode != 0:
+        subprocess.run(["git", "-C", repo, "checkout", "-q", "-B", branch], check=True)
+    subprocess.run(["git", "-C", repo, "add", "--", *managed], check=True)
+    c = subprocess.run(["git", "-C", repo, "commit", "-q", "-m",
+                        f"docs: forge publish {date.today().isoformat()} from {profile.get('name')}@{sha}"],
                        capture_output=True, text=True)
-    pushed = None
-    if r.returncode == 0 and pub.get("push_url"):
-        url, tok = pub["push_url"], os.environ.get(pub.get("token_env", ""), "")
-        if tok:
-            url = url.replace("https://", f"https://{tok}@")
-        p = subprocess.run(["git", "-C", repo, "push", url, pub.get("branch", "main")],
+    out = {"repo": repo, "branch": branch, "copied": copied, "removed": removed,
+           "untouched": "everything else in the repo (.github, LICENSE, docs.json, ...)"}
+    if c.returncode != 0:
+        msg = (c.stdout + c.stderr).strip()
+        out["commit"] = ("nothing to commit - already published" if "nothing to commit" in msg
+                         else msg[-400:])
+        return out
+    out["commit"] = subprocess.run(["git", "-C", repo, "rev-parse", "--short", "HEAD"],
+                                   capture_output=True, text=True).stdout.strip()
+    if push:
+        p = subprocess.run(["git", "-C", repo, "push", "-u", "origin", branch],
                            capture_output=True, text=True)
-        pushed = {"exit": p.returncode, "tail": (p.stdout + p.stderr)[-300:]}
-    return {"repo": repo, "commit": (r.stdout + r.stderr).strip()[-300:], "push": pushed}
+        out["push"] = {"exit": p.returncode, "tail": (p.stdout + p.stderr)[-300:]}
+    gh_repo = re.sub(r"^https://github.com/|\.git$", "", pub.get("push_url", ""))
+    out["next"] = (f"gh pr create --repo {gh_repo} --base {base} --head {branch} "
+                   f"--title \"docs: {slug} {date.today().isoformat()} ({profile.get('name')}@{sha})\" --fill")
+    return out
 
 # ------------------------------------------------------------------ commit ---
 def git_commit(profile: dict, message: str) -> str:
@@ -291,7 +376,7 @@ def run(args: argparse.Namespace) -> int:
         msg = f"docs: forge refresh {date.today().isoformat()} ({profile.get('name')})"
         report["commit"] = git_commit(profile, msg)
     if args.publish:
-        report["publish"] = publish_site(profile)
+        report["publish"] = publish_site(profile, args.slug, push=args.push)
 
     report.setdefault("verdict", "OK")
     out = os.path.join(profile["output_dir"], "forge-report.json")
@@ -315,6 +400,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--slug")
     r.add_argument("--commit", action="store_true")
     r.add_argument("--publish", action="store_true")
+    r.add_argument("--push", action="store_true",
+                   help="with --publish: push the docs branch to origin (never the base branch)")
     r.set_defaults(fn=run)
     c = sub.add_parser("capture", help="screenshots only (writes manifest.json)")
     c.add_argument("profile")
@@ -325,9 +412,13 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("profile")
     e.add_argument("--slug")
     e.set_defaults(fn=lambda a: (_print(export_mintlify(load_profile(a.profile), a.slug)), 0)[1])
-    p = sub.add_parser("publish", help="sync site_dir to the public docs repo (+commit/push)")
+    p = sub.add_parser("publish",
+                        help="copy the page + screenshots into the public docs repo, commit on a branch")
     p.add_argument("profile")
-    p.set_defaults(fn=lambda a: (_print(publish_site(load_profile(a.profile))), 0)[1])
+    p.add_argument("--slug")
+    p.add_argument("--branch", help="branch to commit on (default docs/publish-<date>-<sha>)")
+    p.add_argument("--push", action="store_true", help="push that branch to origin")
+    p.set_defaults(fn=lambda a: (_print(publish_site(load_profile(a.profile), a.slug, a.branch, a.push)), 0)[1])
     args = ap.parse_args(argv)
     return args.fn(args)
 

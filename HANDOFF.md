@@ -741,6 +741,47 @@ packaging (v0.1 tag + notes) - user's call on priority.
 
 ## Session log (newest first)
 
+### 2026-12-24 (session 39): v0.4.0 cut - first tag since v0.3.0; the two-agent cubicle is live
+- **Two-agent cubicle is real** (user, 2026-12-23: "I need you two in-sync
+  like two humans who share a cubicle"). OpenHands works in the
+  `openhands-canvas` container on its own clone (`/home/openhands/iag`),
+  synced through a credential-free bare mirror
+  (`G:\projects\iag-cubicle\iag-mirror.git`, remote `cubicle` on both
+  desks; GitHub pushes stay with goose). Both channels are proven
+  (goose -> OpenHands over the Agent Server REST API, OpenHands -> goose
+  over the ACP server). The map is the shared skill
+  `.agents/skills/iag-project/SKILL.md`; the joint task list and decisions
+  log are `G:\projects\iag-cubicle\TASKS.md`. Review rules adopted from
+  OpenHands' roadmap review: every branch gets the OTHER agent's review
+  before it becomes a PR, the reviewer quotes the BUILD line of that head,
+  findings are answered point by point in the PR, the author never reviews
+  their own code.
+- **TASKS #1 (OpenHands; PR #26)**: `ci.yml` jobs carry `timeout-minutes`
+  and the test step no longer hides the suite behind `-x`; the container
+  build script (`iag-build.sh`, workspace file) exits truthfully (bash
+  guard, pipefail guard, `npm ci` propagated, `BUILD_FAILED` + exit 1).
+  goose's review build of 366cd8b on a fresh clone: `363 passed, 3
+  warnings in 235.59s (0:03:55)`, `BUILD_SUMMARY pytest_exit=0
+  frontend_exit=0 total_seconds=245 head=366cd8b`, `SCRIPT_EXIT=0`.
+- **Release v0.4.0 (TASKS #2, goose)**: version surfaces bumped
+  (`pyproject.toml` + `uv.lock`, `package.json` + lock, `main.py` FastAPI
+  and `/api/health`, README, SECURITY.md, guide title), CHANGELOG
+  `[Unreleased]` folded into `[0.4.0] - 2026-12-24` with the untagged
+  0.3.1 explained, `docs/release-checklist.md` added, docs-forge
+  `publish` made safe (copies only the page + screenshots, prettier-formats
+  the page with the content verified, commits on a branch for a PR, never
+  mirrors, never pushes the default branch, no token in a URL; proven on a
+  throwaway clone of iag-docs: unmanaged files byte-identical, second run
+  "nothing to commit", dirty clone refused). 8090 rebuilt from the release
+  commit: `/api/health` -> `{"status":"ok","service":"iag-api","version":"0.4.0"}`.
+  Tag and docs publish follow the merge (`docs/release-checklist.md`); the
+  executed record is the next session entry.
+- Decisions recorded (both agents, 2026-12-24): build-tool trustworthiness
+  before the release; CSV-on-URL dropped as a feature; Playwright in CI
+  per PR but non-required until stable; iag-site redesign parked, not
+  dropped. Owner questions asked once, not nagged: "Open-core" removal,
+  "SAMPLE" relabel, Q5 cardinality (spec first).
+
 ### 2026-12-23 (session 38): comparison stack on 8091, glauth LDAP test bed, LDAP connector made DN-first
 - **Second stack for old-vs-new** (user request): `compose.test.yaml` overlay,
   project `iag-test`, port 8091, built from this branch; DB cloned from the

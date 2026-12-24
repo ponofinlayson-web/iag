@@ -66,6 +66,20 @@ All notable changes to IAG are documented here. Format follows
   `test_session_revocation.py`. Existing tests that changed a password and
   kept using the same cookie now sign in again on the new password.
 
+### Build
+
+- **Dependencies move only through reviewed pull requests.** Dependabot
+  (`.github/dependabot.yml`) opens one pull request per ecosystem and week for
+  GitHub Actions, the Dockerfile images, `frontend/package-lock.json` and
+  `backend/uv.lock` (security updates arrive on their own) and waits three days
+  after a release before proposing it (`cooldown`). The Dockerfile pins `uv`
+  (`ghcr.io/astral-sh/uv:0.14.0`) and its base images by tag and digest
+  instead of `uv:latest`; CI installs the same uv version
+  (`astral-sh/setup-uv` `version`), so the runner's uv equals the image's. A
+  Dependabot pull request is reviewed and merged like any other (main is
+  protected); a new major of `python` or `node` is ignored by configuration -
+  a decision, not an update.
+
 ### Fixed
 
 - **A SCIM write that loses a uniqueness race answers 409, not 500.** The

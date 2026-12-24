@@ -68,6 +68,13 @@ All notable changes to IAG are documented here. Format follows
 
 ### Build
 
+- **`passlib` is no longer a dependency.** It was declared in
+  `backend/pyproject.toml` but never imported: passwords are hashed with
+  `bcrypt` directly, with an explicit 72-byte truncation
+  (`core/security.py`), and `hashlib.scrypt` is the fallback. A release of
+  a dead dependency no longer produces a Dependabot pull request (its
+  1.7.4 -> 1.9.6 bump rode in with the backend group).
+
 - **Dependencies move only through reviewed pull requests.** Dependabot
   (`.github/dependabot.yml`) opens one pull request per ecosystem and week for
   GitHub Actions, the Dockerfile images, `frontend/package-lock.json` and

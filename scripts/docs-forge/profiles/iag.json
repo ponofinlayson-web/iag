@@ -101,6 +101,9 @@
     "path": "/"
   },
   "output_dir": "docs/screenshots",
+  "proof": {
+    "note": "screenshot proof (proof.py). The capture branch adds fixture = scripts/docs-forge/profiles/iag/seed/fixture.json"
+  },
   "min_bytes": 8000,
   "viewport": [
     1280,

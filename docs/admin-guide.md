@@ -741,6 +741,21 @@ Fixes contributed during validation are listed under `[0.4.0]` in
 of 500 on duplicates and races, and a linear-time e-mail shape check
 (CodeQL).
 
+### Screenshot proof
+
+Every screenshot in this guide is tied to the files that produced it by a
+proof number, computed at documentation build time by
+`scripts/docs-forge/proof.py` from the committed screenshot manifest (one
+sha1 per image) and the seed fixture at
+`scripts/docs-forge/profiles/iag/seed/fixture.json`, which the capture
+adds. The forge rewrites the line below on every `export`; it never
+accepts a hand-typed number. The build refuses when an image on disk is
+not in the manifest, a manifest entry does not match its file, or the
+capture reported problems - so an image edited by hand cannot be
+published.
+
+<!-- forge:proof start -->proof `fad14aaa8d54` - 17 screenshots.<!-- forge:proof end -->
+
 ## 13. Appendix D — Release check (v0.4.0, 2026-12-24)
 
 Environment: the local dev stack (compose project `iag`, port 8090) rebuilt

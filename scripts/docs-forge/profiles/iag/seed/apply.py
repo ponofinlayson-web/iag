@@ -157,7 +157,7 @@ def main() -> int:
               f"(no 'total' in the identity search response) - apply.py needs a fresh stack")
         return 1
     if not isinstance(total, int) or isinstance(total, bool):
-        # review 028 (d): a non-integer `total` must refuse with a message, not a TypeError
+        # a bool is an int in Python - refuse it too (a non-integer refuses with a message)
         print(f"REFUSED: the identity search response on {args.base_url} reports 'total' as "
               f"{type(total).__name__}, not an integer - apply.py needs a fresh stack")
         return 1

@@ -1,4 +1,4 @@
-"""End-to-end UI walkthrough: 22 acts in a real Chromium, like a person.
+"""End-to-end UI walkthrough: 22 checks across 15 acts in a real Chromium, like a person.
 
 Drives the admin interface the way a user does - clicks, per-key typing,
 hover, a screenshot after every step - against a stack with a FRESH database
@@ -340,8 +340,14 @@ with sync_playwright() as p:
         type_like(upage.get_by_label("New password (min 8 characters)"), new_pw)
         type_like(upage.get_by_label("Confirm new password"), new_pw)
         upage.get_by_role("button", name="Set new password").click()
+        # A password change ends every session of the person (TASKS #3): the
+        # changing cookie is deleted, so the browser is back on Sign in. Show
+        # it, then sign in again on the new password (review 015, W1).
+        expect(upage.get_by_role("button", name="Sign in")).to_be_visible()
+        shot(upage, "newuser-signed-out-by-change")
+        login(upage, "ui.newuser", new_pw)
         expect(upage.get_by_role("link", name="Reviews")).to_be_visible()
-        record("A10 new person logs in, forced password change, lands in shell", True, upage.url)
+        record("A10 forced change: lands on Sign in (sessions revoked), fresh sign-in on the new password lands in shell", True, upage.url)
         shot(upage, "newuser-after-change")
     except Exception as e:  # noqa: BLE001
         record("A10 forced password change", False, e)
@@ -485,6 +491,10 @@ with sync_playwright() as p:
         type_like(cpage.get_by_label("New password (min 8 characters)"), "CiaPass!2026x")
         type_like(cpage.get_by_label("Confirm new password"), "CiaPass!2026x")
         cpage.get_by_role("button", name="Set new password").click()
+        # As in A10: the change signs the person out; sign in again on the
+        # new password and read the nav on that fresh session (review 015, W1).
+        expect(cpage.get_by_role("button", name="Sign in")).to_be_visible()
+        login(cpage, "ui.certadmin", "CiaPass!2026x")
         expect(cpage.get_by_role("link", name="Identities")).to_be_visible()
         expect(cpage.get_by_role("link", name="Users")).not_to_be_visible()
         cpage.get_by_role("link", name="Identities").click()

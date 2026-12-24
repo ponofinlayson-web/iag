@@ -25,7 +25,8 @@ python scripts/e2e/ui_walkthrough.py
 | `IAG_SHOTS_DIR` | `shots/ui-walkthrough` | screenshots and `result.json` |
 
 The continuous-integration job `ui-walkthrough` (`.github/workflows/ci.yml`)
-does exactly this on every pull request and keeps the screenshots as an
+runs on the same triggers as the other jobs (every pull request, every push
+to `main`) and keeps the screenshots as an
 artifact. It is **not** a required check until it has been green five times
 in a row; a flaky browser job must not block a pull request.
 

@@ -56,6 +56,11 @@ jobs:
     name: UI walkthrough (Playwright, non-required)
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # One run per ref at a time: a new push cancels the superseded run instead
+    # of racing two browser jobs (review 015, W3).
+    concurrency:
+      group: ui-walkthrough-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
 

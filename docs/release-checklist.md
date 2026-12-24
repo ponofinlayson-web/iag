@@ -31,6 +31,10 @@ request or `HANDOFF.md` - no remembered numbers. `X.Y.Z` is the new version,
 
 ## 2. Tag
 
+- [ ] Every `uses:` in `.github/workflows/*.yml` is a commit SHA (the tag in a
+      trailing comment). A step added or left on a mutable `@vN` is pinned first:
+      the workflow that builds the image signs in to the registry, so it runs with
+      exactly the versions this line pinned.
 - [ ] `git switch main && git pull --ff-only`
 - [ ] `git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`
 - [ ] `git ls-remote --tags origin vX.Y.Z` prints the tag.

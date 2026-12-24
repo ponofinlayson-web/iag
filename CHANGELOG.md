@@ -89,6 +89,12 @@ All notable changes to IAG are documented here. Format follows
   its suite, and refuses a version that `backend/app/main.py` does not name
   in both places (the `FastAPI(version=)` line and `/api/health`) - before
   anything is built or pushed.
+- **GitHub Actions are pinned to commit SHAs.** Every `uses:` in
+  `.github/workflows/*.yml` names the action's commit, with its tag in a
+  trailing comment; Dependabot's `github-actions` ecosystem moves the SHA and
+  keeps the comment, and a new release waits three days (`cooldown`) before it
+  is bumped. The workflow that builds and pushes the release image signs in to
+  the registry, so it runs with exactly the versions this pinned.
 
 - **`passlib` is no longer a dependency.** It was declared in
   `backend/pyproject.toml` but never imported: passwords are hashed with

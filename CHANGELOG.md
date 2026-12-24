@@ -82,6 +82,19 @@ All notable changes to IAG are documented here. Format follows
 
 ### Fixed
 
+- **A deleted entitlement's catalog id is never handed out again.** Both
+  sites that create an entitlement - the CSV/connector sync and the
+  snapshot upload - numbered `catalog_id` as `COUNT(*) + 1`. That is not a
+  sequence: retire the highest `ENT-nnnnn` and the next insert reused its
+  number with certainty, and the `UNIQUE` index could not see it (the row
+  it would collide with is gone). A stable catalog id is the point of
+  REQUIREMENTS 3.4. The number now comes from one counter row
+  (`id_counters`, bumped with `UPDATE ... RETURNING` in the insert's own
+  transaction, so a rolled-back insert rolls the counter back too), on
+  PostgreSQL and SQLite alike; the `ENT-00001` shape is unchanged.
+  Migration `0012` seeds the counter from the highest existing number, so
+  the first id after the upgrade is one past it, never an existing one.
+
 - **A SCIM write that loses a uniqueness race answers 409, not 500.** The
   uniqueness pre-check runs before the write; a second IdP request could commit
   the same `userName`, `email` or `externalId` between the check and the flush,

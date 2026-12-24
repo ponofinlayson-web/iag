@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from app.core.audit_service import append_audit
 from app.core import vault
 from app.core.connectors import get_adapter
+from app.core.counters import ENTITLEMENTS, next_id
 from app.core.settings import Settings
 from app.core.sync_worker import enqueue_manual
 from app.models.entitlement import Entitlement
@@ -385,7 +386,7 @@ async def upload_csv(source_id: int, file: UploadFile, db: DbSession, user: Cert
                 ))
             ).scalars().first()
             if ent is None:
-                seq = (await db.execute(select(func.count()).select_from(Entitlement))).scalar_one() + 1
+                seq = await next_id(db, ENTITLEMENTS)
                 ent = Entitlement(
                     data_source_id=source_id,
                     catalog_id=f"ENT-{seq:05d}",

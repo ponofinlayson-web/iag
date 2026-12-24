@@ -754,7 +754,7 @@ not in the manifest, a manifest entry does not match its file, or the
 capture reported problems - so an image edited by hand cannot be
 published.
 
-<!-- forge:proof start -->proof `fad14aaa8d54` - 17 screenshots.<!-- forge:proof end -->
+<!-- forge:proof start -->proof `2c277a1b12da` - 17 screenshots, fixture `ce445e529abe`.<!-- forge:proof end -->
 
 ## 13. Appendix D — Release check (v0.4.0, 2026-12-24)
 

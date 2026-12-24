@@ -2,12 +2,16 @@
 
 > **About this document.** This guide documents the *current state* of IAG as
 > actually verified — not as designed. Every screenshot is a real capture from
-> the running application, and every claim marked **[V]** was validated live in
-> the session dated 2026-08-26, or in the 2026-12-22 re-validation (the source
-> editing, password and connector passages and Appendix B). The validation
-> evidence is summarized in
-> [Appendix A](#appendix-a--validation-evidence-2026-08-26) and
-> [Appendix B](#appendix-b--validation-evidence-2026-12-22).
+> the running application (the Identities and Users screens from 2026-12-23,
+> the rest from the 2026-08-28 capture run), and every claim marked **[V]** was
+> validated live in the session dated 2026-08-26, in the 2026-12-22
+> re-validation (the source editing, password and connector passages and
+> Appendix B), or in the 2026-12-23 session (identity and user management,
+> deactivation and sessions, Appendix C). The validation evidence is
+> summarized in
+> [Appendix A](#appendix-a--validation-evidence-2026-08-26),
+> [Appendix B](#appendix-b--validation-evidence-2026-12-22) and
+> [Appendix C](#appendix-c--validation-evidence-2026-12-23).
 
 ---
 
@@ -38,7 +42,8 @@
 9. [Troubleshooting](#9-troubleshooting)
 10. [Appendix A — Validation evidence (2026-08-26)](#appendix-a--validation-evidence-2026-08-26)
 11. [Appendix B — Validation evidence (2026-12-22)](#appendix-b--validation-evidence-2026-12-22)
-12. [Where to read more](#12-where-to-read-more)
+12. [Appendix C — Validation evidence (2026-12-23)](#appendix-c--validation-evidence-2026-12-23)
+13. [Where to read more](#13-where-to-read-more)
 
 ---
 
@@ -83,11 +88,12 @@ Browser -> nginx (LB; no DB creds, no writes)
 | Tests | pytest + httpx (SQLite) | no Docker needed for the suite |
 
 **The resilience contract [V]:** Postgres is the only durable state; replicas
-are stateless (signed JWT sessions — any replica validates any session); only
-the migrate container touches schema; if all replicas are down, nginx returns
-502 and nothing writes; the audit chain is append-only and hash-chained; and
-fault tolerance is *tested, not assumed* — `scripts/smoke.sh` kills a replica
-mid-service and expects continued service plus a still-valid chain. This was
+are stateless (signed, stateless session cookies — any replica validates any
+session, no session store); only the migrate container touches schema; if all
+replicas are down, nginx returns 502 and nothing writes; the audit chain is
+append-only and hash-chained; and fault tolerance is *tested, not assumed* —
+`scripts/smoke.sh` kills a replica mid-service and expects continued service
+plus a still-valid chain. This was
 re-verified live (see Appendix A).
 
 Optional `connectors` compose profile adds `glauth` (read-only LDAP for sync
@@ -123,8 +129,11 @@ and network. The original stack keeps running untouched **[V]**.
 
 All screenshots below are live captures from v0.3.0 with real proof data
 loaded (identities, sources, connectors, campaigns, remediation actions,
-e-mails, audit history). Navigation is the header bar; the theme toggle sits
-at its right end.
+e-mails, audit history). They come from the 2026-08-28 capture run, except
+the Identities and Users screens, re-captured on 2026-12-23 after those two
+views gained local create/edit — so the counters they show belong to the
+capture stack, not to a fresh install. Navigation is the header bar; the
+theme toggle sits at its right end.
 
 ### 4.1 Dashboard
 
@@ -132,8 +141,9 @@ Portfolio counters and your personal workload at a glance.
 
 ![Dashboard](screenshots/02-dashboard.png)
 
-Current validated instance: **10 identities · 24 accounts · 11 unlinked · 11
-privileged · 8 active campaigns · 31 pending reviews** **[V]**.
+The capture shows the 2026-08-26 validated instance: **10 identities · 24
+accounts · 11 unlinked · 11 privileged · 8 active campaigns · 31 pending
+reviews** **[V]** (the 2026-12-23 instance: Appendix C).
 
 ### 4.2 Identities
 
@@ -362,8 +372,13 @@ persists. Both were walked live **[V]**.
 | auditor | Read-only: campaigns, reviews, audit logs, reports |
 | report_viewer | Read-only dashboards and campaign reports |
 
-Sessions are signed stateless JWTs (httpOnly cookie); API keys present a
-Bearer principal with the same role chokes.
+Sessions are stateless signed tokens in an httpOnly cookie —
+`base64url(payload).hmac_sha256`, not a JWT and with no server-side session
+store, so any replica can verify a session. The payload carries the login's
+`session_version`; a cookie whose version no longer matches the login is
+refused (401). Deactivating a login, or any later status change, bumps that
+version, so an old cookie never comes back to life (§4.10). API keys present
+a Bearer principal with the same role chokes.
 
 **Password changes are enforced server-side.** When an administrator creates
 or resets a login, `must_change_password` is set. The SPA gates on it, and
@@ -453,7 +468,7 @@ curl -fsS -b jar.txt http://localhost:8090/api/audit/verify
 ```bash
 cd backend && uv sync
 IAG_ENV=test IAG_SECRET_KEY=test-secret-key-0123456789abcdef0123456789abcdef \
-  uv run pytest tests/ -q        # 361 tests, SQLite, no Docker needed [V]
+  uv run pytest tests/ -q        # 363 tests, SQLite, no Docker needed [V]
 ```
 
 ### 8.3 Fault-tolerance smoke
@@ -619,7 +634,33 @@ Fixes contributed during validation:
   password could be made permanent; wrong `current_password` guesses also
   did not count toward lockout. Both fixed.
 
-## 12. Where to read more
+## 12. Appendix C — Validation evidence (2026-12-23)
+
+Environment: comparison stack (compose project `iag-test`, port 8091) built
+from the branch, with migration `0010` (login session version) applied to a
+clone of the dev database; the UI walkthrough ran on a throwaway stack from
+the same image with a fresh database. Figures are copied from tool output.
+
+| Check | Result |
+| --- | --- |
+| Backend suite (pytest, SQLite) | **363/363 passed** (324 prior + 39 regression tests) |
+| Migration `0010` | fresh SQLite, an existing SQLite volume and the PostgreSQL clone all migrate; every login starts at version 0 |
+| UI walkthrough (Playwright, Chromium, real clicks) | **22/22 acts** — sign-in; add, edit, deactivate, reactivate and delete an identity (manager typeahead, duplicate 409 in the dialog); new person with a login, taken username 409, forced password change; live session revoked, old cookie dead after re-enable; delete dialog focuses Cancel; own identity protected; `certification_admin` scope |
+| API calls during the walkthrough | the only non-2xx responses are the expected 401 / 403 / 409 of the guard acts |
+| Stack boot | migrate exited → 3× app healthy → nginx 8091 |
+| Health | `{"status":"ok","service":"iag-api","version":"0.3.0"}` |
+| Dashboard counters | 31 identities · 45 accounts · 5 unlinked · 19 privileged · 2 active campaigns · 0 pending reviews |
+| Audit chain | `{"valid":true,"entries":177}` |
+| API keys / users | 3 / 5 |
+| Screenshots | `03-identities.png` and `11-users.png` re-captured from this build (`docs-forge capture --only`); the other 15 are unchanged since 2026-08-28 |
+
+Fixes contributed during validation are listed under `[Unreleased]` in
+`CHANGELOG.md`: one deactivation cascade that also ends sessions for good
+(migration `0010`), the CSV import row report and per-row flush, 409 instead
+of 500 on duplicates and races, and a linear-time e-mail shape check
+(CodeQL).
+
+## 13. Where to read more
 
 - `README.md` — getting running
 - `REQUIREMENTS.md` — domain rules, roles, invariants (the contract)

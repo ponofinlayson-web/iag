@@ -83,7 +83,8 @@ credential helper), `uv` for the backend, Node 20+ (or Docker) for the
 frontend build.
 
 House rules: never push to `main` directly; keep PRs single-purpose;
-`uv run pytest -q` is the merge gate (290 tests).
+`uv run pytest -q` is the merge gate (every test green; the current count is
+in `docs/admin-guide.md` §8.2).
 
 ### Protected `main`
 

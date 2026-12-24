@@ -33,8 +33,8 @@ separate repo (see "docs-forge" below).
 - Docs/validation stack: `compose.test.yaml` overlay, project
   `iag-test`, port 8091 — kept isolated so forge capture runs never
   collide with the dev stack.
-- Backend tests are the gate: 290 passing as of v0.3.0; never merge
-  with regressions.
+- Backend tests are the gate: `uv run pytest -q` fully green (the count
+  lives in `docs/admin-guide.md` §8.2); never merge with regressions.
 
 ## Development posture (ratified 2026-12-15)
 

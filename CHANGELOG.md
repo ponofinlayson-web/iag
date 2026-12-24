@@ -202,6 +202,15 @@ All notable changes to IAG are documented here. Format follows
 
 ### Docs
 
+- Documentation accuracy pass (2026-12-23). The guide called sessions JWTs;
+  they are HMAC-signed stateless tokens that carry the login's session
+  version. Its validation header and the new Appendix C cover the
+  2026-12-23 session, and the Identities / Users screenshots are re-captured
+  from the current build (`docs-forge capture --only`). README lists identity
+  and user administration and no longer calls the public site "current" by
+  definition (it is the published copy and can lag); CONTRIBUTING and AGENTS
+  point at the guide for the test count instead of carrying their own
+  (§8.2: 361 → 363). MDX regenerated with `forge export`.
 - Admin guide 4.2 / 4.10 / 7: "off means off" across every path (Identities,
   API, SCIM), status is never changed by omission on `PUT`, who can act on
   whom (`certification_admin` exposure; keep two system admins), a re-enabled

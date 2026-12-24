@@ -172,8 +172,9 @@ def _merge_nav(site: str, slug: str, group: str) -> None:
     if tab is None:
         tab = {"group": group, "pages": []}
         nav.append(tab)
-    if slug not in tab["pages"]:
-        tab["pages"].append(slug)
+    if slug in tab["pages"]:
+        return  # nothing to merge: leave the file (and its hand formatting) alone
+    tab["pages"].append(slug)
     with open(cfg, "w", encoding="utf-8") as f:
         json.dump(mint, f, indent=2, ensure_ascii=False)
         f.write("\n")

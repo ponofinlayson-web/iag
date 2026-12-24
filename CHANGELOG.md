@@ -8,6 +8,17 @@ All notable changes to IAG are documented here. Format follows
 
 ### Fixed
 
+- **The hand-entered e-mail shape check backtracked quadratically** (CodeQL
+  `py/redos`, high, flagged on the pull request). Both quantified runs of the
+  pattern could consume the same `.`, so a failing value such as `a@` followed
+  by `!.` repeated 16,000 times and a space cost 1.6 s of CPU in one request
+  on the dev machine - quadrupling with every doubling - on an unbounded
+  field. The pattern is now unambiguous (sub-millisecond, same decisions on
+  ordinary values) and anchored with `\Z`, so a trailing newline no longer
+  passes. Every identity field is capped to its column (e-mail 254): an
+  over-long value answers 422 at the door instead of a database error at flush
+  on PostgreSQL. The SPA mirrors the caps with `maxLength`, and FastAPI's
+  validation errors render as text (they showed as `[object Object]`).
 - **CSV import: the update branch did not flush, so later rows' duplicate
   and cycle checks read stale state** (`autoflush` is off). A two-row file
   could plant an A <-> B manager loop, and a renamed username let the next

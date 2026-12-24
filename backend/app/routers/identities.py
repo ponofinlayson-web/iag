@@ -19,15 +19,18 @@ IDENTITY_FIELDS = (
     "employee_id", "username", "email", "first_name", "last_name",
     "department", "job_title",
 )
+# Length caps mirror the identities columns (e-mail: the 254-character
+# address limit). An over-long value answers 422 at the door instead of a
+# database error at flush on PostgreSQL, and no pattern runs on unbounded text.
 class IdentityIn(BaseModel):
     employee_id: str = Field(min_length=1, max_length=100)
-    username: str | None = None
-    email: str | None = None
-    first_name: str | None = None
-    last_name: str | None = None
-    department: str | None = None
-    job_title: str | None = None
-    manager_employee_id: str | None = None
+    username: str | None = Field(default=None, max_length=100)
+    email: str | None = Field(default=None, max_length=254)
+    first_name: str | None = Field(default=None, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
+    department: str | None = Field(default=None, max_length=100)
+    job_title: str | None = Field(default=None, max_length=100)
+    manager_employee_id: str | None = Field(default=None, max_length=100)
     # None means "not said". On PUT that keeps the current status, so a
     # call that only moves a person to another department can never flip
     # a deactivated person back to active - reactivation stays a
@@ -115,7 +118,13 @@ def _clean_employee_id(value: str | None) -> str:
     return employee_id
 
 
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# local part, "@", then a domain whose dot has a character on each side. The
+# class before "\." excludes the dot itself, so no two quantified runs can
+# consume the same character and a failing value is rejected in linear time.
+# (With one class shared by both runs - the first version - a value such as
+# "a@!.!.!...! " backtracked quadratically; CodeQL, round 7.) \Z rather than
+# $: $ also matches before a trailing newline, \Z only at the end.
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s.]+\.[^@\s]+\Z")
 
 
 def _check_email(email: str | None) -> None:

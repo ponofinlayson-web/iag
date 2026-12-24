@@ -4,8 +4,13 @@ IntegrityError, blank optional fields are stored as NULL, and a person with
 a login or linked accounts cannot be deleted (deactivate instead).
 """
 import asyncio
+import time
+
+import pytest
+from fastapi import HTTPException
 
 from app.models.source import Account
+from app.routers.identities import _check_email
 
 
 def _post(admin_client, **fields):
@@ -496,3 +501,35 @@ def test_put_race_answers_409_not_500(admin_client, monkeypatch):
     assert r.status_code == 409, r.text
     assert admin_client.get(f"/api/identities/{a['id']}").json()["username"] == "pr1"
     assert admin_client.get("/api/audit/verify").json()["valid"] is True
+
+
+def test_email_shape_check_is_linear_time_and_bounded(admin_client):
+    """CodeQL (round 7): the e-mail pattern let both quantified runs eat the
+    same '.', so a value like "a@!.!.!...! " backtracked quadratically and
+    could pin a replica's event loop. The pattern is now unambiguous and the
+    field is capped, so the hostile value is refused twice over - fast."""
+    hostile = "a@" + "!." * 50000 + " "
+    started = time.perf_counter()
+    with pytest.raises(HTTPException) as refused:
+        _check_email(hostile)
+    assert refused.value.status_code == 400
+    assert time.perf_counter() - started < 2.0
+
+    # the length cap answers 422 before the handler runs, and nothing is written
+    r = _post(admin_client, employee_id="E-REDOS", email=hostile)
+    assert r.status_code == 422
+    assert "254" in r.json()["detail"][0]["msg"]
+    assert admin_client.get("/api/identities", params={"q": "E-REDOS"}).json()["items"] == []
+    assert _post(admin_client, employee_id="E-LONG", first_name="x" * 101).status_code == 422
+    # a value at the cap is fine
+    assert _post(admin_client, employee_id="E-FIT", first_name="x" * 100).status_code == 200
+
+
+def test_email_shape_rule_keeps_its_decisions():
+    for good in ("a@b.c", "first.last@sub.example.co", "x@y.z.w", "a@b..c"):
+        _check_email(good)
+    for bad in ("ab", "a@b", "a@.bc", "a@bc.", "a b@c.d", "a@b c.d", "a@b.c\n", "a@@b.c", "a@..c"):
+        with pytest.raises(HTTPException):
+            _check_email(bad)
+    _check_email(None)
+    _check_email("")

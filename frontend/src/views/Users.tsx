@@ -350,6 +350,7 @@ export default function Users() {
                     value={person.employee_id}
                     onChange={(e) => setPerson({ ...person, employee_id: e.target.value })}
                     placeholder="E-0123"
+                    maxLength={100}
                   />
                 </label>
                 <label>
@@ -359,6 +360,7 @@ export default function Users() {
                     onChange={(e) => setPerson({ ...person, username: e.target.value })}
                     placeholder="jdoe"
                     autoComplete="off"
+                    maxLength={100}
                   />
                 </label>
                 <label>
@@ -366,6 +368,7 @@ export default function Users() {
                   <input
                     value={person.first_name ?? ""}
                     onChange={(e) => setPerson({ ...person, first_name: e.target.value })}
+                    maxLength={100}
                   />
                 </label>
                 <label>
@@ -373,6 +376,7 @@ export default function Users() {
                   <input
                     value={person.last_name ?? ""}
                     onChange={(e) => setPerson({ ...person, last_name: e.target.value })}
+                    maxLength={100}
                   />
                 </label>
                 <label>
@@ -382,6 +386,7 @@ export default function Users() {
                     value={person.email ?? ""}
                     onChange={(e) => setPerson({ ...person, email: e.target.value })}
                     autoComplete="off"
+                    maxLength={254}
                   />
                 </label>
                 <label>
@@ -389,6 +394,7 @@ export default function Users() {
                   <input
                     value={person.department ?? ""}
                     onChange={(e) => setPerson({ ...person, department: e.target.value })}
+                    maxLength={100}
                   />
                 </label>
               </>

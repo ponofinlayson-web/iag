@@ -335,6 +335,7 @@ export default function Identities() {
                 value={form.employee_id}
                 onChange={(e) => set("employee_id", e.target.value)}
                 placeholder="E-0123"
+                maxLength={100}
               />
             </label>
             <label>
@@ -344,15 +345,24 @@ export default function Identities() {
                 onChange={(e) => set("username", e.target.value)}
                 placeholder="jdoe"
                 autoComplete="off"
+                maxLength={100}
               />
             </label>
             <label>
               First name
-              <input value={form.first_name ?? ""} onChange={(e) => set("first_name", e.target.value)} />
+              <input
+                value={form.first_name ?? ""}
+                onChange={(e) => set("first_name", e.target.value)}
+                maxLength={100}
+              />
             </label>
             <label>
               Last name
-              <input value={form.last_name ?? ""} onChange={(e) => set("last_name", e.target.value)} />
+              <input
+                value={form.last_name ?? ""}
+                onChange={(e) => set("last_name", e.target.value)}
+                maxLength={100}
+              />
             </label>
             <label>
               Email
@@ -361,15 +371,24 @@ export default function Identities() {
                 value={form.email ?? ""}
                 onChange={(e) => set("email", e.target.value)}
                 autoComplete="off"
+                maxLength={254}
               />
             </label>
             <label>
               Department
-              <input value={form.department ?? ""} onChange={(e) => set("department", e.target.value)} />
+              <input
+                value={form.department ?? ""}
+                onChange={(e) => set("department", e.target.value)}
+                maxLength={100}
+              />
             </label>
             <label>
               Job title
-              <input value={form.job_title ?? ""} onChange={(e) => set("job_title", e.target.value)} />
+              <input
+                value={form.job_title ?? ""}
+                onChange={(e) => set("job_title", e.target.value)}
+                maxLength={100}
+              />
             </label>
             <label>
               Manager

@@ -475,7 +475,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let detail = res.statusText;
     try {
       const body = await res.json();
-      detail = body.detail ?? JSON.stringify(body);
+      const d = body.detail;
+      // FastAPI validation errors arrive as a list ({loc, msg}); one readable
+      // line per field instead of "[object Object]".
+      detail = Array.isArray(d)
+        ? d.map((item: { loc?: unknown[]; msg?: string }) =>
+            `${(item.loc ?? []).filter((part) => part !== "body").join(".")}: ${item.msg ?? "invalid"}`,
+          ).join("; ")
+        : (d ?? JSON.stringify(body));
     } catch {
       /* non-JSON error body */
     }

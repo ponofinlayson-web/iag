@@ -67,8 +67,10 @@ All notable changes to IAG are documented here. Format follows
   headless Chromium with Segoe UI: no horizontal overflow at 1280, 1366,
   1440, 1545 or 1920; Logout fully visible with a 20px margin on one text
   line; two nav rows below about 1565px (header 83px tall), one row above
-  (52px). No script and no new component, and every section stays visible;
-  an overflow menu remains the option if the nav outgrows two rows. The UI
+  (52px); below about 1100px it takes a third row (header 116px at 1024,
+  with one link on the last row) - 1280 is the smallest viewport the project
+  tests. No script and no new component, and every section stays visible; an
+  overflow menu remains the option if the nav outgrows two rows. The UI
   walkthrough now measures the header at 1280 (`A1b`), the check that would
   have caught this before release.
 

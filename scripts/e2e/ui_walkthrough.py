@@ -151,6 +151,7 @@ with sync_playwright() as p:
     # The check that would have caught the nav overflow (#14): with every link on one line the
     # page was 169px wider than a 1280 viewport on Windows fonts (about 160px on Linux) and
     # Logout was clipped. Every role's nav is measured here through the admin's 13 links.
+    narrow = None
     try:
         narrow = browser.new_context(viewport={"width": 1280, "height": 800}, locale="en-US")
         npage = narrow.new_page()
@@ -178,7 +179,11 @@ with sync_playwright() as p:
         narrow.close()
     except Exception as e:  # noqa: BLE001
         record("A1b header fits a 1280 viewport: no horizontal overflow, Logout fully visible", False, e)
-        narrow.close()
+        if narrow is not None:  # review 024 D1: new_context() may itself fail; never mask the real error
+            try:
+                narrow.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     # ---------------------------------------------------------------- Act 2: Identities > Add identity (first person, no manager)
     try:

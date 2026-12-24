@@ -1,0 +1,567 @@
+{
+  "name": "IAG admin guide fixture",
+  "version": 1,
+  "identity_prefix": "E-DOC-",
+  "identities": [
+    {
+      "employee_id": "E-DOC-001",
+      "username": "ava.orchard",
+      "email": "ava.orchard@corp.example",
+      "first_name": "Ava",
+      "last_name": "Orchard",
+      "department": "Executive",
+      "job_title": "Chief Operating Officer",
+      "manager_employee_id": null
+    },
+    {
+      "employee_id": "E-DOC-002",
+      "username": "eli.tanner",
+      "email": "eli.tanner@corp.example",
+      "first_name": "Eli",
+      "last_name": "Tanner",
+      "department": "Engineering",
+      "job_title": "VP Engineering",
+      "manager_employee_id": "E-DOC-001"
+    },
+    {
+      "employee_id": "E-DOC-003",
+      "username": "mia.solano",
+      "email": "mia.solano@corp.example",
+      "first_name": "Mia",
+      "last_name": "Solano",
+      "department": "Finance",
+      "job_title": "VP Finance",
+      "manager_employee_id": "E-DOC-001"
+    },
+    {
+      "employee_id": "E-DOC-004",
+      "username": "rex.delgado",
+      "email": "rex.delgado@corp.example",
+      "first_name": "Rex",
+      "last_name": "Delgado",
+      "department": "Sales",
+      "job_title": "VP Sales",
+      "manager_employee_id": "E-DOC-001"
+    },
+    {
+      "employee_id": "E-DOC-005",
+      "username": "uta.brandt",
+      "email": "uta.brandt@corp.example",
+      "first_name": "Uta",
+      "last_name": "Brandt",
+      "department": "People",
+      "job_title": "Head of People",
+      "manager_employee_id": "E-DOC-001"
+    },
+    {
+      "employee_id": "E-DOC-006",
+      "username": "noor.haddad",
+      "email": "noor.haddad@corp.example",
+      "first_name": "Noor",
+      "last_name": "Haddad",
+      "department": "Compliance",
+      "job_title": "Compliance Lead",
+      "manager_employee_id": "E-DOC-001"
+    },
+    {
+      "employee_id": "E-DOC-007",
+      "username": "ivo.petrov",
+      "email": "ivo.petrov@corp.example",
+      "first_name": "Ivo",
+      "last_name": "Petrov",
+      "department": "IT",
+      "job_title": "IT Operations Lead",
+      "manager_employee_id": "E-DOC-002"
+    },
+    {
+      "employee_id": "E-DOC-008",
+      "username": "lena.voss",
+      "email": "lena.voss@corp.example",
+      "first_name": "Lena",
+      "last_name": "Voss",
+      "department": "Engineering",
+      "job_title": "Senior Engineer",
+      "manager_employee_id": "E-DOC-002"
+    },
+    {
+      "employee_id": "E-DOC-009",
+      "username": "owen.frye",
+      "email": "owen.frye@corp.example",
+      "first_name": "Owen",
+      "last_name": "Frye",
+      "department": "Engineering",
+      "job_title": "Engineer",
+      "manager_employee_id": "E-DOC-008"
+    },
+    {
+      "employee_id": "E-DOC-010",
+      "username": "pia.mercado",
+      "email": "pia.mercado@corp.example",
+      "first_name": "Pia",
+      "last_name": "Mercado",
+      "department": "Engineering",
+      "job_title": "Data Analyst",
+      "manager_employee_id": "E-DOC-008"
+    },
+    {
+      "employee_id": "E-DOC-011",
+      "username": "nia.chen",
+      "email": "nia.chen@corp.example",
+      "first_name": "Nia",
+      "last_name": "Chen",
+      "department": "Finance",
+      "job_title": "Finance Systems Analyst",
+      "manager_employee_id": "E-DOC-003"
+    },
+    {
+      "employee_id": "E-DOC-012",
+      "username": "karl.osei",
+      "email": "karl.osei@corp.example",
+      "first_name": "Karl",
+      "last_name": "Osei",
+      "department": "Finance",
+      "job_title": "Accounts Payable Specialist",
+      "manager_employee_id": "E-DOC-003"
+    },
+    {
+      "employee_id": "E-DOC-013",
+      "username": "selma.roux",
+      "email": "selma.roux@corp.example",
+      "first_name": "Selma",
+      "last_name": "Roux",
+      "department": "Finance",
+      "job_title": "Payroll Specialist",
+      "manager_employee_id": "E-DOC-003"
+    },
+    {
+      "employee_id": "E-DOC-014",
+      "username": "tom.iqbal",
+      "email": "tom.iqbal@corp.example",
+      "first_name": "Tom",
+      "last_name": "Iqbal",
+      "department": "Sales",
+      "job_title": "Sales Operations Manager",
+      "manager_employee_id": "E-DOC-004"
+    },
+    {
+      "employee_id": "E-DOC-015",
+      "username": "yara.lindqvist",
+      "email": "yara.lindqvist@corp.example",
+      "first_name": "Yara",
+      "last_name": "Lindqvist",
+      "department": "Sales",
+      "job_title": "Account Executive",
+      "manager_employee_id": "E-DOC-004"
+    },
+    {
+      "employee_id": "E-DOC-016",
+      "username": "ben.takahashi",
+      "email": "ben.takahashi@corp.example",
+      "first_name": "Ben",
+      "last_name": "Takahashi",
+      "department": "Sales",
+      "job_title": "Account Executive",
+      "manager_employee_id": "E-DOC-004"
+    },
+    {
+      "employee_id": "E-DOC-017",
+      "username": "fay.wren",
+      "email": "fay.wren@corp.example",
+      "first_name": "Fay",
+      "last_name": "Wren",
+      "department": "People",
+      "job_title": "HR Business Partner",
+      "manager_employee_id": "E-DOC-005"
+    },
+    {
+      "employee_id": "E-DOC-018",
+      "username": "gus.mehta",
+      "email": "gus.mehta@corp.example",
+      "first_name": "Gus",
+      "last_name": "Mehta",
+      "department": "IT",
+      "job_title": "IT Support Technician",
+      "manager_employee_id": "E-DOC-007"
+    },
+    {
+      "employee_id": "E-DOC-019",
+      "username": "zoe.aldana",
+      "email": "zoe.aldana@corp.example",
+      "first_name": "Zoe",
+      "last_name": "Aldana",
+      "department": "People",
+      "job_title": "Recruiter",
+      "manager_employee_id": "E-DOC-005"
+    },
+    {
+      "employee_id": "E-DOC-020",
+      "username": "cora.vance",
+      "email": "cora.vance@corp.example",
+      "first_name": "Cora",
+      "last_name": "Vance",
+      "department": "Compliance",
+      "job_title": "Internal Auditor",
+      "manager_employee_id": "E-DOC-006"
+    },
+    {
+      "employee_id": "E-DOC-021",
+      "username": "dan.whitfield",
+      "email": "dan.whitfield@corp.example",
+      "first_name": "Dan",
+      "last_name": "Whitfield",
+      "department": "Compliance",
+      "job_title": "Security Analyst",
+      "manager_employee_id": "E-DOC-006"
+    },
+    {
+      "employee_id": "E-DOC-022",
+      "username": "iris.kobayashi",
+      "email": "iris.kobayashi@corp.example",
+      "first_name": "Iris",
+      "last_name": "Kobayashi",
+      "department": "Executive",
+      "job_title": "Facilities Coordinator",
+      "manager_employee_id": "E-DOC-001"
+    },
+    {
+      "employee_id": "E-DOC-023",
+      "username": "hugo.sands",
+      "email": "hugo.sands@corp.example",
+      "first_name": "Hugo",
+      "last_name": "Sands",
+      "department": "Sales",
+      "job_title": "Sales Development Representative",
+      "manager_employee_id": "E-DOC-014"
+    },
+    {
+      "employee_id": "E-DOC-024",
+      "username": "lucie.marek",
+      "email": "lucie.marek@corp.example",
+      "first_name": "Lucie",
+      "last_name": "Marek",
+      "department": "Finance",
+      "job_title": "Payroll Officer",
+      "manager_employee_id": "E-DOC-003"
+    }
+  ],
+  "sources": [
+    {
+      "name": "Corp Directory (CSV)",
+      "source_type": "csv",
+      "description": "Finance and IT application accounts, exported from the identity register nightly.",
+      "owner_employee_id": "E-ADMIN",
+      "link_by_username": true,
+      "csv": [
+        [
+          "account",
+          "entitlement",
+          "privilege"
+        ],
+        [
+          "ava.orchard",
+          "VPN Access",
+          "low"
+        ],
+        [
+          "eli.tanner",
+          "Prod Deploy",
+          "very_high"
+        ],
+        [
+          "mia.solano",
+          "GL Post",
+          "high"
+        ],
+        [
+          "rex.delgado",
+          "CRM Write",
+          "moderate"
+        ],
+        [
+          "uta.brandt",
+          "Onboarding Write",
+          "moderate"
+        ],
+        [
+          "noor.haddad",
+          "Audit Logs Read",
+          "moderate"
+        ],
+        [
+          "ivo.petrov",
+          "Helpdesk Admin",
+          "high"
+        ],
+        [
+          "ivo.petrov.deploy",
+          "Prod Deploy",
+          "very_high"
+        ],
+        [
+          "lena.voss",
+          "Repo Write",
+          "moderate"
+        ],
+        [
+          "owen.frye",
+          "Repo Write",
+          "moderate"
+        ],
+        [
+          "pia.mercado",
+          "Audit Logs Read",
+          "moderate"
+        ],
+        [
+          "nia.chen",
+          "Expenses Approve",
+          "high"
+        ],
+        [
+          "nia.chen.admin",
+          "Payments Issue",
+          "very_high"
+        ],
+        [
+          "karl.osei",
+          "Payments Issue",
+          "very_high"
+        ],
+        [
+          "karl.osei.payroll",
+          "Payroll Admin",
+          "very_high"
+        ],
+        [
+          "selma.roux",
+          "Payroll Admin",
+          "very_high"
+        ],
+        [
+          "tom.iqbal",
+          "CRM Write",
+          "moderate"
+        ],
+        [
+          "yara.lindqvist",
+          "CRM Write",
+          "moderate"
+        ],
+        [
+          "ben.takahashi",
+          "CRM Read",
+          "low"
+        ],
+        [
+          "fay.wren",
+          "Onboarding Write",
+          "moderate"
+        ],
+        [
+          "gus.mehta",
+          "Helpdesk Admin",
+          "high"
+        ],
+        [
+          "zoe.aldana",
+          "Onboarding Write",
+          "moderate"
+        ],
+        [
+          "cora.vance",
+          "Audit Logs Read",
+          "moderate"
+        ],
+        [
+          "dan.whitfield",
+          "Audit Logs Read",
+          "moderate"
+        ],
+        [
+          "iris.kobayashi",
+          "Badge Admin",
+          "moderate"
+        ],
+        [
+          "hugo.sands",
+          "CRM Read",
+          "low"
+        ],
+        [
+          "lucie.marek",
+          "Badge Admin",
+          "moderate"
+        ],
+        [
+          "svc-billing-api",
+          "Payments Issue",
+          "very_high"
+        ],
+        [
+          "svc-ftp-legacy",
+          "VPN Access",
+          "low"
+        ],
+        [
+          "temp.contractor.j",
+          "Email",
+          "low"
+        ],
+        [
+          "oracle-fin-read",
+          "GL Post",
+          "high"
+        ]
+      ]
+    },
+    {
+      "name": "Corp AD (LDAP)",
+      "source_type": "ldap",
+      "description": "Corporate Active Directory - connector not configured on this stack.",
+      "owner_employee_id": "E-DOC-007"
+    }
+  ],
+  "links": [
+    {
+      "source": "Corp Directory (CSV)",
+      "account": "nia.chen.admin",
+      "identity_username": "nia.chen"
+    },
+    {
+      "source": "Corp Directory (CSV)",
+      "account": "karl.osei.payroll",
+      "identity_username": "karl.osei"
+    },
+    {
+      "source": "Corp Directory (CSV)",
+      "account": "ivo.petrov.deploy",
+      "identity_username": "ivo.petrov"
+    }
+  ],
+  "entitlement_privilege": {
+    "Audit Logs Read": "moderate",
+    "Badge Admin": "moderate",
+    "CRM Read": "low",
+    "CRM Write": "moderate",
+    "Email": "low",
+    "Expenses Approve": "high",
+    "GL Post": "high",
+    "Helpdesk Admin": "high",
+    "Onboarding Write": "moderate",
+    "Payroll Admin": "very_high",
+    "Payments Issue": "very_high",
+    "Prod Deploy": "very_high",
+    "Repo Write": "moderate",
+    "VPN Access": "low"
+  },
+  "users": [
+    {
+      "identity_username": "uta.brandt",
+      "role": "certification_admin",
+      "password": "Fixture-Pass-2026!",
+      "disabled": false
+    },
+    {
+      "identity_username": "tom.iqbal",
+      "role": "reviewer",
+      "password": "Fixture-Pass-2026!",
+      "disabled": false
+    },
+    {
+      "identity_username": "gus.mehta",
+      "role": "reviewer",
+      "password": "Fixture-Pass-2026!",
+      "disabled": true
+    },
+    {
+      "identity_username": "cora.vance",
+      "role": "auditor",
+      "password": "Fixture-Pass-2026!",
+      "disabled": false
+    },
+    {
+      "identity_username": "pia.mercado",
+      "role": "report_viewer",
+      "password": "Fixture-Pass-2026!",
+      "disabled": false
+    }
+  ],
+  "sod_rules": [
+    {
+      "name": "Expenses approve x Payments issue",
+      "description": "Segregation of duties: nobody may approve expenses and issue payments.",
+      "entitlement_a": "Expenses Approve",
+      "entitlement_b": "Payments Issue",
+      "severity": "high",
+      "expect_violations": 1
+    },
+    {
+      "name": "Helpdesk admin x Production deploy",
+      "description": "Segregation of duties: support tools and production deployment never on one person.",
+      "entitlement_a": "Helpdesk Admin",
+      "entitlement_b": "Prod Deploy",
+      "severity": "very_high",
+      "expect_violations": 1
+    }
+  ],
+  "campaign": {
+    "name": "Q1 privileged access review - Finance and IT",
+    "description": "Every high and very-high entitlement on the CSV register, reviewed by the source owner.",
+    "review_mode": "source_owner",
+    "scope": {
+      "data_sources": [
+        "Corp Directory (CSV)"
+      ],
+      "privileged_only": true
+    },
+    "deadline": "2027-03-31T00:00:00",
+    "expect_in_scope": 12,
+    "approve": [
+      "eli.tanner",
+      "mia.solano",
+      "ivo.petrov",
+      "nia.chen",
+      "karl.osei",
+      "gus.mehta"
+    ],
+    "revoke": {
+      "nia.chen.admin": "Segregation of duties: Payments Issue cannot sit with Expenses Approve.",
+      "karl.osei.payroll": "Payroll administration moved to the payroll officer role.",
+      "selma.roux": "Least privilege: the specialist keeps payroll view, not Payroll Admin.",
+      "svc-billing-api": "Service account without a registered owner: revoked until it is linked to an identity.",
+      "oracle-fin-read": "Legacy finance read-only account, unlinked: revoked; the owner re-registers it if still needed."
+    },
+    "pending": [
+      "ivo.petrov.deploy"
+    ]
+  },
+  "remediation_rules": [
+    {
+      "name": "Revoked privileged access - notify the source owner",
+      "description": "Every revocation of a privileged account notifies the owner; nothing is enforced automatically.",
+      "action": "notify_owner",
+      "require_approval": true
+    }
+  ],
+  "api_keys": [
+    {
+      "name": "SIEM audit feed",
+      "role": "auditor",
+      "expires_at": "2027-06-30T00:00:00Z"
+    }
+  ],
+  "risk": {
+    "run": true
+  },
+  "expect": {
+    "identities": 24,
+    "accounts": {
+      "Corp Directory (CSV)": 31
+    },
+    "entitlements": 14,
+    "reviews": 12,
+    "pending_reviews": 1,
+    "remediation_actions": 5,
+    "risk_scored_identities": 25
+  }
+}

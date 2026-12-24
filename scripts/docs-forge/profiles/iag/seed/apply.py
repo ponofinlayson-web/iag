@@ -135,7 +135,8 @@ def main() -> int:
                 if line.startswith(args.admin_password_env + "="):
                     password = line.split("=", 1)[1].strip().strip('"').strip("'")
     if not password:
-        print(f"no admin password: set {args.admin_password_env} or pass --env-file")
+        print("no admin password: set the variable named by --admin-password-env "
+              "(default IAG_BOOTSTRAP_ADMIN_PASSWORD) or pass --env-file")
         return 2
 
     prefix = fixture["identity_prefix"]

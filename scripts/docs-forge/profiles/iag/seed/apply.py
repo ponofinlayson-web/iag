@@ -44,6 +44,19 @@ class CallFailed(Exception):
     pass
 
 
+def _safe_detail(parsed) -> str:
+    """What of a failed response may reach the log: never a submitted value. FastAPI's 422
+    echoes the failing field's `input` - a password that fails validation comes back verbatim."""
+    if isinstance(parsed, dict) and isinstance(parsed.get("detail"), list):
+        return "; ".join(f"{'.'.join(map(str, e.get('loc', [])))}: {e.get('msg', '')} ({e.get('type', '')})"
+                         for e in parsed["detail"] if isinstance(e, dict))
+    if isinstance(parsed, dict) and isinstance(parsed.get("detail"), str):
+        return parsed["detail"]
+    if isinstance(parsed, dict):
+        return "keys: " + ",".join(sorted(parsed))
+    return type(parsed).__name__
+
+
 class Client:
     """One cookie session against one stack. The session cookie is sent as an
     explicit header so a `Secure` cookie on an http:// dev stack still works."""
@@ -86,7 +99,7 @@ class Client:
     def call(self, method: str, path: str, body=None, **kw) -> dict | list:
         status, parsed = self.request(method, path, body, **kw)
         if not 200 <= status < 300:
-            raise CallFailed(f"{method} {path} -> {status}: {json.dumps(parsed)[:300]}")
+            raise CallFailed(f"{method} {path} -> {status}: {_safe_detail(parsed)}")
         return parsed  # type: ignore[return-value]
 
     def login(self, username: str, password: str) -> dict:

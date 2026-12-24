@@ -87,18 +87,18 @@ def seal(plaintext: str, key: str) -> str:
 def open(stored: str | None, key: str) -> str:
     """Plaintext for a sealed value. Empty stays empty (DELETE /connector).
 
-    Raises ValueError for a value that is not ours to decrypt (prefix or
-    version) and ConnectorKeyError when the key does not match. Neither
-    message carries the value - the first four characters at most, which
-    for a sealed value are always the envelope header."""
+    Raises ValueError for a value that is not ours to decrypt (prefix,
+    version, malformed) and ConnectorKeyError when the key does not match
+    or the row is damaged. No message carries any part of the stored
+    value: on the not-sealed branch it is a real password in plaintext.
+    """
     if not stored:
         return stored or ""
     head, _, rest = stored.partition(":")
     if head != "enc":
         raise ValueError(
             "connector secret is not encrypted (no 'enc:' prefix): run "
-            "`alembic upgrade head` (migration 0011) before starting this "
-            f"version; value starts {stored[:4]!r}"
+            "`alembic upgrade head` (migration 0011) before starting this version"
         )
     version, _, token = rest.partition(":")
     if version != "v1":
@@ -108,21 +108,24 @@ def open(stored: str | None, key: str) -> str:
             "`python -m app.core.vault decrypt-all` with the key that wrote it"
         )
     try:
-        # Decode first so a malformed token is reported as such: Fernet
-        # raises InvalidToken for garbage and for a wrong key alike.
-        base64.urlsafe_b64decode(token.encode("ascii"))
+        # One real check, Fernet's own: a token is url-safe base64 and at
+        # least one byte. Anything else is a malformed row (ValueError,
+        # design 006 5.1), not a key problem - Fernet would report
+        # InvalidToken for both, and the two need different remedies.
+        if not base64.b64decode(token.encode("ascii"), altchars=b"-_", validate=True):
+            raise ValueError("empty token")
     except (ValueError, UnicodeEncodeError):
-        raise ValueError(f"connector secret envelope is malformed (token starts {token[:4]!r})")
+        raise ValueError("connector secret envelope is malformed")
     try:
         return _fernet(key).decrypt(token.encode("ascii")).decode("utf-8")
     except InvalidToken:
         raise ConnectorKeyError(
             f"stored connector secret cannot be read with {ENV_KEY} "
-            "(wrong or rotated key); re-enter the connector's bind password "
-            "under Sources -> connector"
+            "(wrong or rotated key, or a damaged row); re-enter the connector's "
+            "bind password under Sources -> connector"
         )
     except UnicodeDecodeError:
-        raise ValueError(f"connector secret envelope is malformed (token starts {token[:4]!r})")
+        raise ValueError("connector secret envelope is malformed")
 
 
 def _keys_from_env(*, old: str = ENV_KEY + "_OLD", new: str = ENV_KEY + "_NEW") -> tuple[str, str]:

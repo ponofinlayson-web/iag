@@ -17,14 +17,13 @@ All notable changes to IAG are documented here. Format follows
   under, is idempotent (already-sealed rows are left byte-for-byte alone),
   and refuses to run without a valid key. The app **never falls back to
   plaintext at read time**: a non-`enc:` value is refused with the fix in
-  the message (`alembic upgrade head`) and at most the first four
-  characters of the value, so a deployment that skipped the migrate
-  container fails loudly, not quietly. `IAG_CONNECTOR_KEY` is required in
-  every environment — development included; the app refuses to start
-  without it, and `docker compose config` refuses to render. `gen_env.py`
-  generates one; `.env.example` and the admin guide (§3, §6, §8.7 lost-key
-  runbook) document it. Maintenance commands, keys from the environment
-  only: `python -m app.core.vault rotate | decrypt-all | generate-key`.
+  the message (`alembic upgrade head`), never any part of the value, so a
+  deployment that skipped the migrate container fails loudly, not quietly.
+  `IAG_CONNECTOR_KEY` is required in every environment — development
+  included; the app refuses to start without it, and `docker compose config`
+  refuses to render. `gen_env.py` generates one; `.env.example` and the admin
+  guide (§3, §6, §8.7 lost-key runbook) document it. Maintenance commands,
+  keys from the environment only: `python -m app.core.vault rotate | decrypt-all | generate-key`.
   Proof: `backend/scripts/_check_0011.py` (0010 volume with plaintext →
   sealed, re-run idempotent, refuses without a key). Tests: `test_vault.py`,
   and the raw-column assertions in `test_syncs_api.py` (the stored value is

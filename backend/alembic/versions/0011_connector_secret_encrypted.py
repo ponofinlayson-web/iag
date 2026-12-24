@@ -53,15 +53,25 @@ def upgrade() -> None:
         )
     ).all()
     sealed = 0
+    foreign: list[int] = []
     for row_id, stored in rows:
         if stored.startswith(vault.PREFIX):
             continue  # already sealed (re-run, or a replica that wrote one)
+        if stored.startswith("enc:"):
+            # An envelope this build does not know (enc:v9:...). Sealing it
+            # would double-wrap it and the next reader would hand the inner
+            # envelope text to the adapter. Leave it; report it by id.
+            foreign.append(row_id)
+            continue
         bind.execute(
             sa.text("UPDATE data_sources SET connector_secret = :s WHERE id = :id"),
             {"s": vault.seal(stored, key), "id": row_id},
         )
         sealed += 1
-    print(f"0011: sealed {sealed} connector secret(s); left {len(rows) - sealed} already sealed")
+    print(
+        f"0011: sealed {sealed} connector secret(s); left {len(rows) - sealed - len(foreign)} "
+        f"already sealed; foreign envelopes left untouched: {foreign or 'none'}"
+    )
 
 
 def downgrade() -> None:

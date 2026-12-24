@@ -61,8 +61,42 @@ def test_unknown_envelope_version_names_the_remedy():
 
 
 def test_malformed_token_is_a_value_error():
-    with pytest.raises(ValueError):
-        vault.open("enc:v1:not-a-fernet-token", KEY)
+    # Fernet reports InvalidToken for garbage and for a wrong key alike;
+    # the two must stay distinguishable because the remedies differ. A
+    # token that is not base64 at all is a damaged row, not a key problem.
+    for token in ("not-a-fernet-token", "abc.def", ""):
+        with pytest.raises(ValueError) as ei:
+            vault.open(f"enc:v1:{token}", KEY)
+        assert not isinstance(ei.value, vault.ConnectorKeyError), token
+
+
+def test_well_formed_but_undecryptable_is_a_key_error():
+    # Valid base64 that no key opens: indistinguishable from a wrong key,
+    # and the remedy is the same - re-enter the bind password.
+    with pytest.raises(vault.ConnectorKeyError):
+        vault.open("enc:v1:AAAA", KEY)
+
+
+def test_wrong_key_is_a_connector_key_error_with_the_remedy():
+    with pytest.raises(vault.ConnectorKeyError) as ei:
+        vault.open(vault.seal("bind-pw", KEY2), KEY)  # sealed under another key
+    msg = str(ei.value)
+    assert "wrong or rotated key" in msg and "re-enter" in msg
+    assert "bind-pw" not in msg
+
+
+def test_plaintext_refusal_never_leaks_a_prefix_of_the_value():
+    # S1 (review 011): on the not-sealed branch the value IS the password.
+    # The message reaches the 400 body and the sync run's error column, so
+    # it must be the fixed template and nothing else - not "a short prefix".
+    template = (
+        "connector secret is not encrypted (no 'enc:' prefix): run "
+        "`alembic upgrade head` (migration 0011) before starting this version"
+    )
+    for plain in ("s3cret-bind-pw", "ab", "x" * 64, "pw:with:colons", template):
+        with pytest.raises(ValueError) as ei:
+            vault.open(plain, KEY)
+        assert str(ei.value) == template
 
 
 # --- key tiers (brief 007 decision 2) -----------------------------------------

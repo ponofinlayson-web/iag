@@ -21,7 +21,7 @@ from alembic.config import Config  # noqa: E402
 
 from app.core import vault  # noqa: E402
 
-PLAINS = {1: "bind-pw-one", 2: "bind:pw:two", 3: "pw with spaces ", 4: ""}
+PLAINS = {1: "bind-pw-one", 2: "bind:pw:two", 3: "pw with spaces ", 4: "", 5: "enc:v9:foreign-envelope"}
 
 FAILURES: list[str] = []
 
@@ -88,6 +88,7 @@ def main() -> int:
         check("plaintext rows are sealed", sealed_ok)
         check("sealed rows open back to the original", opens_ok)
         check("empty stays empty (never sealed)", after[4] == "")
+        check("foreign envelope (enc:v9) left untouched, not double-wrapped", after[5] == "enc:v9:foreign-envelope")
         check("no plaintext left in the column", not any(v in ("bind-pw-one", "bind:pw:two") for v in after.values()))
 
         # 3. Re-running the pass changes nothing (idempotent, byte-for-byte).

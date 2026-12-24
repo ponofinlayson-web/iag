@@ -44,7 +44,8 @@
 10. [Appendix A — Validation evidence (2026-08-26)](#appendix-a--validation-evidence-2026-08-26)
 11. [Appendix B — Validation evidence (2026-12-22)](#appendix-b--validation-evidence-2026-12-22)
 12. [Appendix C — Validation evidence (2026-12-23)](#appendix-c--validation-evidence-2026-12-23)
-13. [Where to read more](#13-where-to-read-more)
+13. [Appendix D — Release check (v0.4.0, 2026-12-24)](#appendix-d--release-check-v040-2026-12-24)
+14. [Where to read more](#14-where-to-read-more)
 
 ---
 
@@ -560,10 +561,10 @@ database up.
 by design. Generate a new key, put it in `.env`, start the stack, then
 **re-enter every connector's bind password** under Sources → connector for
 each source. Until you do, that source's syncs fail with "stored connector
-secret cannot be read with IAG_CONNECTOR_KEY (wrong or rotated key)" — the
-error names the fix and never prints the value. Nothing else is affected:
-the catalog, campaigns and history stay intact; only the bind credential
-was lost.
+secret cannot be read with IAG_CONNECTOR_KEY (wrong or rotated key, or a
+damaged row)" — the error names the fix and never prints the value.
+Nothing else is affected: the catalog, campaigns and history stay intact;
+only the bind credential was lost.
 
 **Rotating the key** (planned, old key still known):
 

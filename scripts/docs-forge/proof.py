@@ -19,6 +19,10 @@ Refusals (exit 1, a reason on stderr, no number):
   - a PNG on disk is not in the manifest, or a manifest shot is not on disk
   - a manifest sha1 does not match the file (the hand-edit case)
 
+Trust anchor: the manifest is reviewed in git. A PNG edited TOGETHER with
+its manifest sha1 passes and yields a new number - by design; the proof
+binds pixels to the committed manifest and fixture, it does not sign them.
+
 Stdlib only; runs on Linux and Windows. Import `compute_proof` from
 forge.py, or call the CLI:
 
@@ -73,7 +77,8 @@ def compute_proof(shots_dir: str, fixture: str | None) -> dict:
         fn = str(shot["file"])
         digest = hashlib.sha1(_read(os.path.join(shots_dir, fn))).hexdigest()
         recorded = str(shot.get("sha1", ""))
-        if not recorded or not digest.startswith(recorded):
+        # capture writes sha1[:12]; anything else is not a manifest entry we wrote
+        if len(recorded) != 12 or not digest.startswith(recorded):
             raise ProofError(f"{fn}: manifest sha1 {recorded!r} does not match the file ({digest[:12]}) - edited by hand?")
         parts.append(f"{fn}:{digest[:12]}")
 
@@ -98,8 +103,9 @@ def render(result: dict) -> str:
 
 def _profile_dirs(profile_path: str) -> tuple[str, str | None]:
     """Mirror forge.load_profile's resolution: paths are relative to the
-    profile's `root`, and `proof.fixture` is repo-relative."""
-    profile = json.loads(_read(profile_path).decode("utf-8"))
+    profile's `root`, and `proof.fixture` is repo-relative. utf-8-sig: a BOM
+    from a Windows editor must not make the profile unreadable."""
+    profile = json.loads(_read(profile_path).decode("utf-8-sig"))
     base = os.path.dirname(os.path.abspath(profile_path))
     if profile.get("root"):
         base = os.path.normpath(os.path.join(base, profile["root"]))
@@ -119,19 +125,19 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     shots_dir, fixture = None, None
-    if args.profile:
-        shots_dir, fixture = _profile_dirs(args.profile)
-    if args.shots_dir:
-        shots_dir = args.shots_dir
-    if args.fixture:
-        fixture = args.fixture
-    if not shots_dir:
-        ap.print_usage(sys.stderr)
-        print("error: --profile or --shots-dir is required", file=sys.stderr)
-        return 2
     try:
+        if args.profile:
+            shots_dir, fixture = _profile_dirs(args.profile)
+        if args.shots_dir:
+            shots_dir = args.shots_dir
+        if args.fixture:
+            fixture = args.fixture
+        if not shots_dir:
+            ap.print_usage(sys.stderr)
+            print("error: --profile or --shots-dir is required", file=sys.stderr)
+            return 2
         result = compute_proof(shots_dir, fixture)
-    except ProofError as exc:
+    except (ProofError, ValueError) as exc:  # ValueError: a profile that is not JSON
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(result))

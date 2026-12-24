@@ -31,6 +31,10 @@ import subprocess
 import sys
 from datetime import date, datetime
 
+# sibling module (stdlib only); found when forge.py is run as a script or imported by path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import proof  # noqa: E402
+
 
 def _resolve(root: str, p: str) -> str:
     return os.path.normpath(os.path.join(root, p)) if not os.path.isabs(p) else p
@@ -201,8 +205,6 @@ def _write_proof_block(profile: dict, guide: str) -> dict:
     """
     if not profile.get("proof"):
         return {"proof": None}
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import proof  # noqa: E402 - sibling module, loaded only when a profile needs it
 
     # load_profile has already made output_dir absolute; proof.fixture is
     # repo-relative like every other path in the profile.
@@ -211,16 +213,20 @@ def _write_proof_block(profile: dict, guide: str) -> dict:
     result = proof.compute_proof(profile["output_dir"],
                                  _resolve(repo, fixture_rel) if fixture_rel else None)
     line = proof.render(result)
-    raw = open(guide, encoding="utf-8").read()
+    # newline="": read and write the bytes as they are, so a CRLF checkout is
+    # not rewritten on the first export
+    with open(guide, encoding="utf-8", newline="") as fh:
+        raw = fh.read()
     pattern = re.escape(proof.START) + r".*?" + re.escape(proof.END)
-    match = re.search(pattern, raw, flags=re.S)
-    if not match:
-        raise proof.ProofError(f"{guide}: managed block missing; expected a line between "
-                               f"{proof.START} and {proof.END}")
-    new = raw[:match.start()] + f"{proof.START}{line}{proof.END}" + raw[match.end():]
+    matches = list(re.finditer(pattern, raw, flags=re.S))
+    if len(matches) != 1:
+        raise proof.ProofError(f"{guide}: found {len(matches)} managed blocks, expected 1 "
+                               f"(between {proof.START} and {proof.END})")
+    m = matches[0]
+    new = raw[:m.start()] + f"{proof.START}{line}{proof.END}" + raw[m.end():]
     changed = new != raw
     if changed:
-        with open(guide, "w", encoding="utf-8", newline="\n") as fh:
+        with open(guide, "w", encoding="utf-8", newline="") as fh:
             fh.write(new)
     return {"proof": result["proof"], "shots": result["shots"], "guide_changed": changed}
 
@@ -231,8 +237,8 @@ def export_mintlify(profile: dict, slug: str | None = None) -> dict:
     guide, shots_dir = profile["guide_file"], profile["output_dir"]
     try:
         proof_report = _write_proof_block(profile, guide)
-    except Exception as exc:  # proof.ProofError, or OSError from a missing file
-        raise RuntimeError(f"screenshot proof refused: {exc}") from None
+    except (proof.ProofError, OSError) as exc:  # a refusal or an unreadable file; a
+        raise RuntimeError(f"screenshot proof refused: {exc}") from exc  # bug keeps its traceback
 
     os.makedirs(os.path.join(site, "screenshots"), exist_ok=True)  # ROOT, not public/
     copied = 0

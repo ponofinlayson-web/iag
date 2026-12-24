@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
+
+import pytest
 
 from app.core.apikeys import hash_key
 from app.db import get_db
@@ -154,6 +157,46 @@ def test_create_201_echo_and_audit(admin_client):
     assert len(created) == 1
     assert '"actor_username":"scim"' in created[0].replace(", ", ",").replace('", "', '"')
     assert '"actor_id":null' in created[0] or '"actor_id": null' in created[0]
+
+
+@pytest.mark.parametrize("content_type, expected_status, label", [
+    ("application/scim+json", 201, "the RFC 7644 media type every IdP sends"),
+    ("application/json", 201, "what our own tests and curl send"),
+    (None, 400, "no Content-Type at all: the body is not parsed as JSON"),
+    ("text/plain", 400, "a wrong type: refused, not guessed at"),
+])
+def test_create_media_types_an_idp_may_send(admin_client, content_type, expected_status, label):
+    """What a POST /Users does for each media type a client might name. The
+    IdP in the field is Entra ID or Okta, which post `application/scim+json`;
+    our tests post `application/json`: both are read the same way - 201, the
+    echoed resource, one audit row. No Content-Type or a non-JSON one is
+    refused with 400 in the SCIM error envelope (schemas, status, detail) -
+    never FastAPI's 422 body, never a 500 - and writes nothing. FastAPI's
+    body parsing changed between 0.141 and 0.168 (#41); this pins all four
+    across that and every later bump."""
+    _set_scim(admin_client)
+    headers = dict(AUTH)
+    if content_type is not None:
+        headers["Content-Type"] = content_type
+    body = {"schemas": [USER_URN], "userName": "ct-user", "externalId": "E-CT", "active": True}
+    r = admin_client.post("/api/scim/v2/Users", headers=headers, content=json.dumps(body).encode())
+    assert r.status_code == expected_status, f"{label}: {r.status_code} {r.text[:200]}"
+
+    entries = admin_client.get("/api/audit/feed?limit=50").text.splitlines()
+    created = [e for e in entries if '"scim_user_created"' in e]
+    if expected_status == 201:
+        got = r.json()
+        assert got["userName"] == "ct-user" and got["externalId"] == "E-CT" and got["active"] is True
+        assert len(created) == 1
+    else:
+        error = r.json()
+        assert error["schemas"] == [ERROR_URN] and error["status"] == "400"
+        assert "detail" in error
+        assert created == []  # refused means refused: no identity, no audit row
+    # Pinned, not endorsed: the RESPONSE media type is application/json in both
+    # cases. RFC 7644 s3.1 says a SCIM server SHOULD answer application/scim+json;
+    # TASKS row 27 (proposed) is where that is decided - this line will tell.
+    assert r.headers["content-type"].startswith("application/json")
 
 
 def test_create_409s_on_each_duplicate(admin_client):

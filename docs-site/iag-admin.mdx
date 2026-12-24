@@ -1,5 +1,5 @@
 ---
-title: "IAG Administrator Guide — v0.3.0 (Validated Current State)"
+title: "IAG Administrator Guide — v0.4.0 (Validated Current State)"
 description: "iag admin guide (validated)"
 date: 2026-12-23
 generated-by: docs-forge (from docs/admin-guide.md - do not edit)
@@ -134,7 +134,7 @@ and network. The original stack keeps running untouched **[V]**.
 
 ## 4. The admin interface — view by view
 
-All screenshots below are live captures from v0.3.0 with real proof data
+All screenshots below are live captures from pre-0.4.0 builds with real proof data
 loaded (identities, sources, connectors, campaigns, remediation actions,
 e-mails, audit history). They come from the 2026-08-28 capture run, except
 the Identities, Users, Sources and Entitlements screens, re-captured on
@@ -664,13 +664,31 @@ the same image with a fresh database. Figures are copied from tool output.
 | API keys / users | 3 / 5 |
 | Screenshots | `03-identities.png`, `04-sources.png`, `05-entitlements.png` and `11-users.png` re-captured from this build (`docs-forge capture --only`); the other 13 are unchanged since 2026-08-28. A full capture was taken and reviewed frame by frame: this clone's thinner campaign, review and SoD data made those pages (empty queue, no rules) less illustrative than the 2026-08 frames of the same, unchanged screens |
 
-Fixes contributed during validation are listed under `[Unreleased]` in
+Fixes contributed during validation are listed under `[0.4.0]` in
 `CHANGELOG.md`: one deactivation cascade that also ends sessions for good
 (migration `0010`), the CSV import row report and per-row flush, 409 instead
 of 500 on duplicates and races, and a linear-time e-mail shape check
 (CodeQL).
 
-## 13. Where to read more
+## 13. Appendix D — Release check (v0.4.0, 2026-12-24)
+
+Environment: the local dev stack (compose project `iag`, port 8090) rebuilt
+from the release commit, and the backend suite plus the frontend build run
+with the container build script (`iag-build.sh`) on a fresh clone of that
+commit. Figures are copied from tool output.
+
+| Check | Result |
+| --- | --- |
+| Backend suite (pytest, SQLite) | `363 passed, 3 warnings in 226.51s (0:03:46)` |
+| Frontend build | `✓ built in 666ms` |
+| Build line | `BUILD_SUMMARY pytest_exit=0 frontend_exit=0 total_seconds=234 head=d463dd3` |
+| Health (three replicas on 8090) | `{"status":"ok","service":"iag-api","version":"0.4.0"}` |
+| Docs publish | the page and its screenshots only, through a pull request in the docs repo (`docs/release-checklist.md`, step 4) |
+
+The backend and frontend code at the tag is that of commit `d463dd3`; later
+commits on the release branch change documentation only.
+
+## 14. Where to read more
 
 - `README.md` — getting running
 - `REQUIREMENTS.md` — domain rules, roles, invariants (the contract)

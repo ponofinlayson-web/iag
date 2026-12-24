@@ -113,10 +113,10 @@
     "repo": ".",
     "branch": "main",
     "publish": {
-      "repo": "D:/Projects/iag-docs",
+      "repo": "G:/iag-docs",
       "branch": "main",
       "push_url": "https://github.com/ponofinlayson-web/iag-docs.git",
-      "token_env": "GITHUB_PERSONAL_ACCESS_TOKEN"
+      "format": "prettier"
     }
   }
 }

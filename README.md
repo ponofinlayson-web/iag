@@ -127,8 +127,12 @@ tested, not assumed).
 
 ## Status
 
-v0.3.0. Feature-complete first release: all core domains implemented,
+v0.4.0 (tagged on `main`). Feature-complete: all core domains implemented,
 backend suite green (pytest on SQLite), fault-tolerance and live-connector
 proofs run against real containers (LDAP bind, sync, enforcement write-back,
-SMTP delivery, SIEM feed). v0.3.0 adds in-app user administration
-(system_admin) and a validated light/dark theme system.
+SMTP delivery, SIEM feed). v0.3.0 added in-app user administration
+(system_admin) and a validated light/dark theme system; v0.4.0 adds local
+identity management (create, edit, deactivate, delete), source update and
+connector clear, a server-side auth gate, LDAP DN-first search and the
+December 2026 hardening fixes - see `CHANGELOG.md`. The current test count
+lives in the admin guide, section 8.2 (`docs/admin-guide.md`).

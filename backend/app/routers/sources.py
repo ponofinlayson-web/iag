@@ -4,10 +4,12 @@ import asyncio
 import csv
 import io
 import json
+import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from app.core.audit_service import append_audit
 from app.core import vault
 from app.core.connectors import get_adapter
@@ -19,6 +21,8 @@ from app.models.identity import Identity, utcnow
 from app.models.source import Account, DataSource, SourceType
 from app.models.sync import SyncRun
 from app.routers.deps import AnyUser, CertAdminUser, DbSession, get_settings
+
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/sources", tags=["sources"])
 PRIVILEGE_LEVELS = {"low", "moderate", "high", "very_high"}
 class SourceIn(BaseModel):
@@ -364,78 +368,97 @@ async def upload_csv(source_id: int, file: UploadFile, db: DbSession, user: Cert
         raise HTTPException(400, f"CSV must include an {account_column} column")
     if entitlement_column not in (reader.fieldnames or []):
         raise HTTPException(400, f"CSV must include an {entitlement_column} column")
-    now = utcnow()
-    created_acc, created_ent = 0, 0
-    # One account carries ONE entitlement reference (REQUIREMENTS 3.3), so a
-    # snapshot that repeats an account value necessarily supersedes the earlier
-    # row. Count those instead of silently dropping them.
-    superseded = 0
-    for row in reader:
-        account_value = (row.get(account_column) or "").strip()
-        if not account_value:
-            continue
-        ent_name = (row.get(entitlement_column) or "").strip()
-        ent = None
-        if ent_name:
-            natural = ent_name.lower()
-            ent = (
-                await db.execute(select(Entitlement).where(
-                    Entitlement.data_source_id == source_id,
-                    Entitlement.source_column == entitlement_column,
-                    Entitlement.source_value == natural,
-                ))
+    seq = 0  # the last catalog number allocated, for the 409 message below
+    try:
+        now = utcnow()
+        created_acc, created_ent = 0, 0
+        # One account carries ONE entitlement reference (REQUIREMENTS 3.3), so a
+        # snapshot that repeats an account value necessarily supersedes the earlier
+        # row. Count those instead of silently dropping them.
+        superseded = 0
+        for row in reader:
+            account_value = (row.get(account_column) or "").strip()
+            if not account_value:
+                continue
+            ent_name = (row.get(entitlement_column) or "").strip()
+            ent = None
+            if ent_name:
+                natural = ent_name.lower()
+                ent = (
+                    await db.execute(select(Entitlement).where(
+                        Entitlement.data_source_id == source_id,
+                        Entitlement.source_column == entitlement_column,
+                        Entitlement.source_value == natural,
+                    ))
+                ).scalars().first()
+                if ent is None:
+                    seq = await next_id(db, ENTITLEMENTS)
+                    ent = Entitlement(
+                        data_source_id=source_id,
+                        catalog_id=f"ENT-{seq:05d}",
+                        name=ent_name,
+                        source_column=entitlement_column,
+                        source_value=natural,
+                        last_seen_at=now,
+                    )
+                    db.add(ent)
+                    await db.flush()
+                    created_ent += 1
+                else:
+                    ent.last_seen_at = now
+            privilege = (row.get(privilege_column) or "").strip().lower() or None
+            if privilege and privilege not in PRIVILEGE_LEVELS:
+                privilege = None
+            acc = (
+                await db.execute(select(Account).where(
+                    Account.data_source_id == source_id, Account.account_value == account_value))
             ).scalars().first()
-            if ent is None:
-                seq = await next_id(db, ENTITLEMENTS)
-                ent = Entitlement(
+            if acc is None:
+                db.add(Account(
                     data_source_id=source_id,
-                    catalog_id=f"ENT-{seq:05d}",
-                    name=ent_name,
-                    source_column=entitlement_column,
-                    source_value=natural,
+                    account_value=account_value,
+                    account_type="username",
+                    entitlement_id=ent.id if ent else None,
+                    privilege_level=privilege,
                     last_seen_at=now,
-                )
-                db.add(ent)
+                ))
+                # Flush, or a later row for the SAME account value still SELECTs
+                # nothing and queues a second INSERT that violates
+                # uq_account_per_source at commit. (The entitlement branch above
+                # already flushes for the same reason.)
                 await db.flush()
-                created_ent += 1
+                created_acc += 1
             else:
-                ent.last_seen_at = now
-        privilege = (row.get(privilege_column) or "").strip().lower() or None
-        if privilege and privilege not in PRIVILEGE_LEVELS:
-            privilege = None
-        acc = (
-            await db.execute(select(Account).where(
-                Account.data_source_id == source_id, Account.account_value == account_value))
-        ).scalars().first()
-        if acc is None:
-            db.add(Account(
-                data_source_id=source_id,
-                account_value=account_value,
-                account_type="username",
-                entitlement_id=ent.id if ent else None,
-                privilege_level=privilege,
-                last_seen_at=now,
-            ))
-            # Flush, or a later row for the SAME account value still SELECTs
-            # nothing and queues a second INSERT that violates
-            # uq_account_per_source at commit. (The entitlement branch above
-            # already flushes for the same reason.)
-            await db.flush()
-            created_acc += 1
-        else:
-            # Only a REPLACEMENT is a supersede. A first assignment
-            # (account existed with entitlement_id NULL) must not be counted,
-            # or the audit trail reports drops that never happened.
-            if ent is not None and acc.entitlement_id is not None and acc.entitlement_id != ent.id:
-                superseded += 1
-            acc.entitlement_id = ent.id if ent else acc.entitlement_id
-            acc.privilege_level = privilege or acc.privilege_level
-            acc.last_seen_at = now
-    await append_audit(db, actor_id=user.id, actor_username=user.identity.username or "",
-                       action="source_upload", entity_type="data_source", entity_id=source_id,
-                       details={"accounts_created": created_acc, "entitlements_created": created_ent,
-                                "entitlements_superseded": superseded})
-    await db.commit()
+                # Only a REPLACEMENT is a supersede. A first assignment
+                # (account existed with entitlement_id NULL) must not be counted,
+                # or the audit trail reports drops that never happened.
+                if ent is not None and acc.entitlement_id is not None and acc.entitlement_id != ent.id:
+                    superseded += 1
+                acc.entitlement_id = ent.id if ent else acc.entitlement_id
+                acc.privilege_level = privilege or acc.privilege_level
+                acc.last_seen_at = now
+        await append_audit(db, actor_id=user.id, actor_username=user.identity.username or "",
+                           action="source_upload", entity_type="data_source", entity_id=source_id,
+                           details={"accounts_created": created_acc, "entitlements_created": created_ent,
+                                    "entitlements_superseded": superseded})
+        await db.commit()
+    except IntegrityError as exc:
+        # The UNIQUE(catalog_id) backstop fired: the counter is behind the data
+        # (a row inserted outside the allocator, a restore with a stale counter).
+        # Nothing of this upload was written; say which id collided, never 500.
+        await db.rollback()
+        allocated = f"ENT-{seq:05d}" if seq else None
+        existing = None
+        if allocated is not None:
+            existing = (await db.execute(
+                select(Entitlement.id).where(Entitlement.catalog_id == allocated)
+            )).scalar_one_or_none()
+        if existing is not None:
+            raise HTTPException(
+                409, f"catalog id {allocated} already exists; the counter is behind "
+                     f"the data - nothing was written")
+        logger.warning("upload %s: integrity error, rolled back: %s", source_id, exc.orig)
+        raise HTTPException(409, "the upload conflicted with existing data - nothing was written")
     return {"accounts_created": created_acc, "entitlements_created": created_ent,
             "entitlements_superseded": superseded}
 

@@ -100,3 +100,36 @@ def test_worker_and_upload_share_one_counter(admin_client, worker_session):
     asyncio.run(go_new())
     assert _catalog_ids(admin_client) == ["ENT-00001", "ENT-00003"]
 
+
+
+def test_stale_counter_answers_409_and_writes_nothing(admin_client):
+    """The UNIQUE(catalog_id) backstop: with the counter behind the data, the
+    upload answers 409 naming the id - never a 500 - and nothing is written."""
+    src_id = _source(admin_client)
+    _upload(admin_client, src_id, "account,entitlement,privilege\nalice,First,high\n")
+    assert _catalog_ids(admin_client) == ["ENT-00001"]
+
+    con = sqlite3.connect(admin_client.app.state.test_db_path)
+    try:
+        con.execute("UPDATE id_counters SET value = 0 WHERE name = 'entitlements'")
+        con.commit()
+    finally:
+        con.close()
+
+    r = admin_client.post(f"/api/sources/{src_id}/upload", files={
+        "file": ("access.csv", io.BytesIO(
+            b"account,entitlement,privilege\nbob,Second,low\n"), "text/csv")})
+    assert r.status_code == 409, r.text
+    assert "ENT-00001" in r.json()["detail"] and "counter is behind" in r.json()["detail"]
+
+    assert _catalog_ids(admin_client) == ["ENT-00001"]          # no new entitlement
+    accounts = admin_client.get(f"/api/sources/{src_id}/accounts").json()
+    items = accounts["items"] if isinstance(accounts, dict) else accounts
+    assert [a["account_value"] for a in items] == ["alice"]      # no new account
+    con = sqlite3.connect(admin_client.app.state.test_db_path)
+    try:
+        audits = con.execute(
+            "SELECT COUNT(*) FROM audit_entries WHERE action = 'source_upload'").fetchone()[0]
+        assert audits == 1                                        # only the first upload's audit row
+    finally:
+        con.close()

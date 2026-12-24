@@ -94,6 +94,11 @@ All notable changes to IAG are documented here. Format follows
   PostgreSQL and SQLite alike; the `ENT-00001` shape is unchanged.
   Migration `0012` seeds the counter from the highest existing number, so
   the first id after the upgrade is one past it, never an existing one.
+  Two consequences an operator should know: an upload or a sync pass that
+  creates an entitlement holds the counter row until it commits, so a
+  concurrent one waits for it instead of racing it; and if the counter is
+  behind the data (a stale restore, a hand-inserted row), the upload answers
+  `409` naming the id and writes nothing - the UNIQUE backstop, never a 500.
 
 - **A SCIM write that loses a uniqueness race answers 409, not 500.** The
   uniqueness pre-check runs before the write; a second IdP request could commit

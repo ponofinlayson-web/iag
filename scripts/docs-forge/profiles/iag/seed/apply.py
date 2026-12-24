@@ -151,7 +151,7 @@ def main() -> int:
     existing = admin.call("GET", f"/api/identities?q={urllib.parse.quote(prefix)}&include_inactive=true&page_size=1")
     total = existing.get("total") if isinstance(existing, dict) else None
     if total is None:
-        # review 024 H1: the refusal must fail closed - a response without `total`
+        # fail closed: a response without `total`
         # cannot prove the stack is fresh, so the loader must not proceed
         print(f"REFUSED: cannot tell whether {args.base_url} carries {prefix}* identities "
               f"(no 'total' in the identity search response) - apply.py needs a fresh stack")

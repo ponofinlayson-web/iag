@@ -207,10 +207,11 @@ jobs:
 
       - name: Both directories answer, and the seeded entries bind
         # No host ports: the connectors are reachable only on compose's network,
-        # the way the app reaches them (ldap://iag-glauth:3893). The client is
-        # ldapsearch inside the openldap container - the image ships it, and
-        # its healthcheck uses it. Each bind is a SEEDED entry, not the admin:
-        # that proves the seed ran, not only that slapd started.
+        # the way the app reaches them (ldap://iag-glauth:3893). openldap 2.x
+        # listens on 3890 (1.x: 389). The client is ldapsearch inside the
+        # openldap container - the image ships it, and its healthcheck uses it.
+        # Each bind is a SEEDED entry, not the admin: that proves the seed ran,
+        # not only that slapd started.
         env:
           OL_USER_DN: uid=lp-alice,ou=people,dc=iagldap,dc=local
           OL_USER_PW: iag-ldap-proof-user
@@ -228,7 +229,7 @@ jobs:
                        -H "$1" -D "$2" -w "$3" -b "$4" -s base '(objectClass=*)' dn 2>&1; }
           openldap=waiting; glauth=waiting
           for _ in $(seq 1 36); do
-            if [ "$openldap" = waiting ] && search ldap://localhost:389 "$OL_USER_DN" "$OL_USER_PW" "$OL_USER_DN" | grep -q "^dn: $OL_USER_DN"; then
+            if [ "$openldap" = waiting ] && search ldap://localhost:3890 "$OL_USER_DN" "$OL_USER_PW" "$OL_USER_DN" | grep -q "^dn: $OL_USER_DN"; then
               openldap=ok
             fi
             if [ "$glauth" = waiting ] && search "$GL_URL" "$GL_SVC_DN" "$GL_SVC_PW" "$GL_BASE" | grep -q "^dn: $GL_BASE"; then
@@ -240,7 +241,7 @@ jobs:
           echo "openldap: $openldap (bind as $OL_USER_DN)"
           echo "glauth:   $glauth (bind as $GL_SVC_DN, base $GL_BASE)"
           if [ "$openldap" != ok ] || [ "$glauth" != ok ]; then
-            echo "--- openldap as seen now:"; search ldap://localhost:389 "$OL_USER_DN" "$OL_USER_PW" "$OL_USER_DN"
+            echo "--- openldap as seen now:"; search ldap://localhost:3890 "$OL_USER_DN" "$OL_USER_PW" "$OL_USER_DN"
             echo "--- glauth as seen now:"; search "$GL_URL" "$GL_SVC_DN" "$GL_SVC_PW" "$GL_BASE"
             echo "--- iag-openldap logs:"; docker compose logs --tail 40 iag-openldap
             echo "--- iag-glauth logs:"; docker compose logs --tail 40 iag-glauth

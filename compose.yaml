@@ -153,15 +153,27 @@ services:
     # enforcement writes. memberOf overlay keeps the sync side
     # (back-link reads) live-computed. Profile "connectors" alongside
     # glauth; never started by the default stack.
-    image: osixia/openldap:1.5.0@sha256:18742e9c449c9c1afe129d3f2f3ee15fb34cc43e5f940a20f3399728f41d7c28
+    #
+    # osixia/openldap 2.x: the image reads OPENLDAP_BOOTSTRAP_* and ignores
+    # every LDAP_* variable the 1.x image read; it listens on 3890/6360 (not
+    # 389/636) and takes the root password only as a hash. The seed is a
+    # directory of *.ldif files applied at bootstrap (bootstrap runs whenever
+    # config and data are empty - this container has no volume, so every
+    # start is a bootstrap and the seed is always applied). memberOf is
+    # configured by the image (groupOfNames / member / memberOf), which the
+    # 1.x image left for live_enforce_check.py to do by hand.
+    image: osixia/openldap:2.6.15@sha256:b804ae8b3f3e50be7315916e929ad7b21897a2f7eb3a482096967f509c61d264
     container_name: iag-openldap
     profiles: ["connectors"]
     environment:
-      LDAP_ORGANISATION: "IAG Proof"
-      LDAP_DOMAIN: "iagldap.local"
-      LDAP_ADMIN_PASSWORD: "iag-ldap-proof-admin"
-      LDAP_BASE_DN: "dc=iagldap,dc=local"
-      LDAP_SEED_INTERNAL_LDIF_PATH: "/seed/enforce.ldif"
+      OPENLDAP_BOOTSTRAP_ORGANIZATION: "IAG Proof"
+      OPENLDAP_BOOTSTRAP_SUFFIX: "dc=iagldap,dc=local"
+      # {SSHA} of iag-ldap-proof-admin (the throwaway proof credential the
+      # scripts and the smoke job bind with): slappasswd -h '{SSHA}' -s ...,
+      # or hashlib.sha1(password + 4-byte salt) + salt, base64.
+      OPENLDAP_BOOTSTRAP_DATA_ROOT_PASSWORD_HASHED: "{SSHA}I8TJweX8Mc+IQbmj5dxxy536M6Bir2c5"
+      OPENLDAP_BOOTSTRAP_MEMBEROF: "true"
+      OPENLDAP_BOOTSTRAP_LDIF_DATA_DIR: "/seed"
     volumes:
       - ./deploy/enforce.ldif:/seed/enforce.ldif:ro
     restart: unless-stopped

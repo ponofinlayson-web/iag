@@ -70,6 +70,14 @@ All notable changes to IAG are documented here. Format follows
 
 ### Documentation
 
+- **SoD scope, stated.** The admin guide's SoD Rules section (4.7) now says
+  what the engine evaluates: the one entitlement reference an account carries
+  from a CSV upload. Connector-synced accounts carry none (4.3's note says so,
+  by design), so their memberships are in the catalog but not yet evaluated
+  against rules - a rule can only flag access that came in through a file.
+  The guide already documented both halves; this joins them, so a reader no
+  longer assumes every account is checked.
+
 - **Screenshot proof number.** `scripts/docs-forge/proof.py` derives a
   12-hex number from the committed screenshot manifest (file + sha1 per
   image, in file order) and, once the capture adds it, the seed fixture;

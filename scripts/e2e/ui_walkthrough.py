@@ -378,7 +378,7 @@ with sync_playwright() as p:
         type_like(upage.get_by_label("New password (min 8 characters)"), new_pw)
         type_like(upage.get_by_label("Confirm new password"), new_pw)
         upage.get_by_role("button", name="Set new password").click()
-        # A password change ends every session of the person (TASKS #3): the
+        # A password change ends every session of the person: the
         # changing cookie is deleted, so the browser is back on Sign in. Show
         # it, then sign in again on the new password (review 015, W1).
         expect(upage.get_by_role("button", name="Sign in")).to_be_visible()

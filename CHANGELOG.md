@@ -85,6 +85,13 @@ All notable changes to IAG are documented here. Format follows
 
 ### Build
 
+- **The test client runs on `httpx2`.** starlette 1.6.0's `TestClient` imports
+  `httpx2` first and falls back to `httpx` with a `StarletteDeprecationWarning`
+  (seen on every run since #41, `fastapi/testclient.py:1`); the dev group now
+  carries `httpx2`, so the fallback and the warning are gone - the suite's
+  warnings drop from 4 to 3. The runtime stays on `httpx` (`connectors.py`), and
+  the two mock-transport tests keep their `httpx.Request`/`Response` types for
+  exactly that reason. `tests/test_testclient_httpx2.py` pins all three facts.
 - **Nightly CI.** `ci.yml` runs `backend-tests` and `ui-walkthrough` on a
   schedule (`17 3 * * *`, main's HEAD) between releases, so drift - a dependency,
   a flaky test, a browser - surfaces while main is quiet instead of on the next

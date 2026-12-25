@@ -85,6 +85,19 @@ All notable changes to IAG are documented here. Format follows
 
 ### Build
 
+- **The frontend bundle's size is printed by CI.** `frontend-build` ends with
+  one line, `BUNDLE_SUMMARY js=<raw>kB js_gzip=<gzip>kB css=<raw>kB head=<7>`
+  (gzip per file, summed; kB = bytes/1000), so a change to the bundle shows
+  its cost in the run that causes it - the next React major, a new dependency.
+  No budget gate: a hard limit on a vendor-driven number is deleted on the
+  next major; the line makes the cost visible, the review decides. Today's
+  number, and what it is made of: 364.58 kB raw / 105.43 kB gzip (CSS 10.08 kB
+  raw). Of the raw JS, `react-dom` is 206.2 kB (57%), the app's own code
+  106.7 kB (29%), `react-router` 38.5 kB (11%). The React 18.3.1 → 19.3.1
+  bump took the bundle from 292.6 to 364.6 kB; `react-dom` alone accounts for
+  +75.3 kB of that, the app code got 1.4 kB smaller. Nothing is left to
+  tree-shake: the app imports only `react-dom/client`.
+
 - **Two suite flakes end.** The webhook test's local HTTP server binds port 0
   instead of a fixed 8641 - two suites on one machine (two host builds at once)
   raced for it and one failed with "Address already in use". And

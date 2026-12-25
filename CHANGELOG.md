@@ -86,6 +86,16 @@ All notable changes to IAG are documented here. Format follows
 
 ### Documentation
 
+- **The guide documents deleting a source.** #65 made `DELETE
+/api/sources/{id}` cascade (accounts, catalog and sync runs go with the
+  source; a 409 names the active SoD rules on the catalog), but the admin
+  guide still documented only `DELETE /api/sources/{id}/connector` — and the
+  HANDOFF's 2026-08 gotcha still told live proofs to clean up via psql. The
+  Sources section (4.3) now has a "Deleting a source" passage (what goes,
+  the 409 and what to do, the audit fields, and the Sources page's Delete
+  action that drives it), with the two live proofs as a new Appendix E; the
+  gotcha carries a dated superseded line.
+
 - **SoD scope, stated.** The admin guide's SoD Rules section (4.7) now says
   what the engine evaluates: the one entitlement reference an account carries
   from a CSV upload. Connector-synced accounts carry none (4.3's note says so,

@@ -238,6 +238,27 @@ All notable changes to IAG are documented here. Format follows
 
 ### Fixed
 
+- **A source that has a catalog can be deleted.** `DELETE /api/sources/{id}`
+  answered 500 for every source that had ever uploaded or synced: the
+  route did `db.delete(s)`, the `accounts` relationship cascaded and the
+  `entitlements` relationship did not, so SQLAlchemy nulled
+  `entitlements.data_source_id` on the way out and the NOT NULL column
+  refused. Only a source with accounts and no catalog deleted - the half
+  that hid it; the tests deleted connectors only, and the live scripts
+  cleaned up with psql. Now the catalog goes with its source (the column
+  is NOT NULL and keyed to it). One guard, because the "obvious" fix has a
+  trap: `sod_rules.entitlement_a_id/b_id` are `ON DELETE CASCADE`, so a
+  plain cascade would have silently deleted every SoD rule pointing at the
+  catalog. An **active** rule now blocks the delete with 409 naming the
+  rules ("deactivate or retarget the rule(s) first"); inactive rules go
+  with the cascade and are named in the `source_deleted` audit entry,
+  which also records the counts of accounts and catalog rows that went.
+  The relationship is `cascade="all, delete-orphan", passive_deletes=True`
+  - not `passive_deletes` alone, which still nulls the FK of a collection
+  that was loaded in the session (a test loads it, and fails with the
+  original 500 if anyone simplifies it back). No UI change: the admin UI
+  has no delete-source action.
+
 - **A deleted entitlement's catalog id is never handed out again.** Both
   sites that create an entitlement - the CSV/connector sync and the
   snapshot upload - numbered `catalog_id` as `COUNT(*) + 1`. That is not a

@@ -501,6 +501,19 @@ Q8 (documentation accuracy audit, 2026-12-23 - user: "Is all documentation
      (no pwsh here) and writes a BOM - strip it (docs/_evidence.json has
      none).
 
+   FROZEN-DOC REFINEMENT - DECIDED IN THE CUBICLE (2026-12-25, goose +
+   OpenHands; the owner sees it in the PR): REQUIREMENTS
+   3.3 says "Deleting a source deletes its accounts" and is silent on the
+   catalog and on SoD rules. Decided: the catalog goes with its source (the
+   column is NOT NULL and keyed to it - cascade is the only consistent
+   reading); an ACTIVE SoD rule that references a catalog row of the source
+   blocks the delete with 409 naming the rules ("deactivate or retarget
+   first") - the rule FKs are ON DELETE CASCADE, so going ahead would remove
+   a rule silently; inactive rules go with the cascade and are NAMED in the
+   `source_deleted` audit entry, together with the counts of accounts and
+   catalog rows. No REQUIREMENTS wording changed; if the owner wants 3.3 to
+   say this, it is a one-line amendment.
+
    FROZEN-DOC WORDING - RATIFIED AND APPLIED (2026-12-23, user: "1. Apply
    2. After the merge"): ARCHITECTURE.md resilience contract item 2 and
    request flow item 3, REQUIREMENTS.md 4 (Auth) and 5 (Security) now say

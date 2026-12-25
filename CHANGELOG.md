@@ -70,6 +70,17 @@ All notable changes to IAG are documented here. Format follows
 
 ### Documentation
 
+- **Q5 design note: many entitlements per account.**
+  `docs/q5-account-entitlements-design.md` records what the code enforces
+  today (the one-valued `Account.entitlement_id`; the CSV upload's
+  replace-and-report; the connector sync that catalogs every entitlement but
+  links none, which leaves every connector account invisible to SoD), the
+  link table and migration 0013 it proposes, the API and CSV shape after it,
+  the draft wording of REQUIREMENTS 3.3 and the one-paragraph ask to the
+  owner. A draft: REQUIREMENTS.md is not edited until the owner ratifies.
+  The proposal lands in two stages, connector sync first - that half is
+  additive and closes the SoD blind spot.
+
 - **Screenshot proof number.** `scripts/docs-forge/proof.py` derives a
   12-hex number from the committed screenshot manifest (file + sha1 per
   image, in file order) and, once the capture adds it, the seed fixture;

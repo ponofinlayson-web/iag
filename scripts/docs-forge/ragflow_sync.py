@@ -92,10 +92,24 @@ def default_repo() -> str:
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+def repo_relative(path: str, repo: str) -> str:
+    """The file's path relative to the repo root, with / separators. Outside the repo is an error:
+    ../x.md would be named iag-..-x.md - inside the namespace, so it would be uploaded and, with
+    --prune, pruned like any document of the file set."""
+    try:
+        rel = os.path.relpath(os.path.abspath(path), os.path.abspath(repo)).replace("\\", "/")
+    except ValueError:  # another drive on Windows: relpath has no way to say it
+        rel = "../"
+    if rel == ".." or rel.startswith("../"):
+        raise SyncError(f"{path}: not under {repo} - --files takes files inside the repo")
+    return rel
+
+
 def collect_files(repo: str, patterns: list | None = None) -> tuple[dict, list]:
     """-> ({document name: {"path", "sha256", "data"}}, [patterns that matched nothing]).
     Patterns are relative to --repo unless absolute; the default is DEFAULT_FILES. A --files
-    entry that matches nothing is an error; a missing default-list entry is reported and skipped."""
+    entry that matches nothing is an error; a missing default-list entry is reported and skipped;
+    a file outside --repo is an error too (its name would still land inside the iag- namespace)."""
     explicit = patterns is not None
     files, missing = {}, []
     for pat in patterns if explicit else DEFAULT_FILES:
@@ -108,7 +122,7 @@ def collect_files(repo: str, patterns: list | None = None) -> tuple[dict, list]:
             missing.append(pat)
             continue
         for f in found:
-            rel = os.path.relpath(os.path.abspath(f), os.path.abspath(repo)).replace("\\", "/")
+            rel = repo_relative(f, repo)
             data = file_bytes(f)
             files[doc_name(rel)] = {"path": rel, "sha256": sha256_hex(data), "data": data}
     return files, missing
@@ -471,7 +485,7 @@ def main(argv: list | None = None) -> int:
     ap.add_argument("--repo", default=default_repo(),
                     help="root the file paths are relative to (default: the repo holding this script)")
     ap.add_argument("--files", nargs="*", metavar="PATH",
-                    help="files or globs relative to --repo (default: the repo's user-facing docs)")
+                    help="files or globs under --repo (default: the repo's user-facing docs)")
     ap.add_argument("--base-url", help="RAGFlow HTTP API base (default: RAGFLOW_BASE_URL, else the container's file)")
     ap.add_argument("--api-key-file", help="a file holding the API key (default: RAGFLOW_API_KEY, else the container's file)")
     ap.add_argument("--prune", action="store_true", help="delete iag- documents that are not in the file set")

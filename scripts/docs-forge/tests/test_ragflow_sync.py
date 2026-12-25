@@ -159,6 +159,17 @@ class NameAndSha(unittest.TestCase):
         with self.assertRaises(rs.SyncError):
             rs.collect_files(self.tmp, ["nope.md"])
 
+    def test_an_explicit_file_outside_the_repo_is_refused(self):
+        repo = os.path.join(self.tmp, "repo")
+        self._write("repo/docs/guide.md", GUIDE)
+        outside = self._write("other/x.md", b"# x\n")
+        for pat in ("../other/x.md", outside):  # relative and absolute: both land in the iag- namespace
+            with self.subTest(pat=pat), self.assertRaises(rs.SyncError) as caught:
+                rs.collect_files(repo, [pat])
+            self.assertIn("not under", str(caught.exception))
+        files, _ = rs.collect_files(repo, ["./docs/guide.md"])
+        self.assertEqual(list(files), ["iag-docs-guide.md"])
+
 
 class PlanAgainstFake(unittest.TestCase):
     def setUp(self):
@@ -166,6 +177,9 @@ class PlanAgainstFake(unittest.TestCase):
         self.readme = info("README.md", b"# IAG\n")
         self.guide = info("docs/admin-guide.md", GUIDE)
         self.files = {"iag-README.md": self.readme, "iag-docs-admin-guide.md": self.guide}
+        silenced = contextlib.redirect_stdout(io.StringIO())  # the sync's plan lines stay out of the test output
+        silenced.__enter__()
+        self.addCleanup(silenced.__exit__, None, None, None)
 
     def test_new_dataset_upload_carries_sha256_and_source_path_then_parses(self):
         res = rs.sync(self.fake, "iag-support", self.files)
@@ -279,6 +293,9 @@ class ManagedDataset(unittest.TestCase):
         self.guide = info("docs/admin-guide.md", GUIDE)
         self.files = {"iag-README.md": self.readme, "iag-docs-admin-guide.md": self.guide}
         self.lines = []
+        silenced = contextlib.redirect_stdout(io.StringIO())  # the sync's plan lines stay out of the test output
+        silenced.__enter__()
+        self.addCleanup(silenced.__exit__, None, None, None)
 
     def seed_unmanaged(self, *docs: dict) -> str:
         return self.fake.seed("iag-support", *docs)  # no description at all

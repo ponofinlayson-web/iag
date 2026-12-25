@@ -51,9 +51,10 @@ form.
 The connectors already yield the many-shape: `AccountRecord.entitlements:
 tuple[str, ...]` (`backend/app/core/sync_worker.py:39-43`); LDAP fills it from
 `memberOf` and AD from `transitiveMemberOf` (`backend/app/core/connectors.py`).
-The worker upserts every value into the catalog (the `_ent_for` helper, `sync_worker.py:197-224`, same
-natural-key contract as the CSV path; it keeps each row in `ent_cache` and
-returns nothing), and never links the account to any of them:
+The worker upserts every value into the catalog (the `_ent_for` helper,
+`sync_worker.py:197-224`, same natural-key contract as the CSV path; it keeps
+each row in `ent_cache` and returns nothing), and never links the account to
+any of them:
 
 ```
 for e_name in rec.entitlements:
@@ -133,9 +134,7 @@ Decisions and their reasons:
   removed from one group but not another). Rule: **a link is never deleted;
   a snapshot that no longer states it leaves it in place with an older
   `last_seen_at`, and that is what "stale" is** - `last_seen_at` older than
-  the latest snapshot of the path that owns it (`source.last_sync_at` for a
-  connector, the upload's timestamp for the CSV; `sync_worker.py` and the
-  upload both stamp `now` on every row they state). This is the house rule
+  the latest snapshot stamp of the path that owns it. This is the house rule
   the worker already applies to accounts ("missing from the snapshot are
   counted, never deleted", `sync_worker.py:150`), and it keeps the audit
   trail: a removed group is still a row with the date it was last seen. The
@@ -143,6 +142,22 @@ Decisions and their reasons:
   flagging forever.** So the filter lives in exactly one place - the shared
   helper of section 4 - and no reader queries `account_entitlements`
   directly.
+- **The snapshot stamp, and the trap in the stamps that exist today.** The
+  comparison only works if the stamp is **the same `now` the links were
+  stamped with**, and it must live on the source, not be derived from the
+  links (an account whose links all went stale has no fresh link to anchor
+  on). The code does not have such a stamp yet: `sync_worker.py:83` stamps
+  the rows with one `utcnow()`, and `source.last_sync_at` is set at
+  `sync_worker.py:309` from a *different, later* `utcnow()` taken at `:285`
+  - comparing against it would make every fresh connector link stale, and
+  SoD would see nothing again, silently. The CSV path stamps `now` at
+  `sources.py:373` but stores no upload timestamp on the source at all
+  (`:521` sets only `next_sync_at`). So: stage A sets the source's snapshot
+  stamp from the snapshot's own `now` (either write `last_sync_at` with the
+  `now` of `:83`, or add a `last_snapshot_at` - the implementer picks one and
+  the helper reads that one); stage B adds `last_upload_at` to the source,
+  written with the upload's `now` of `:373`. Held means
+  `last_seen_at >= that stamp`.
 - **`Account.entitlement_id` stays** for now. Section 3 says for how long and
   why; it is the thing every reader still uses.
 
@@ -167,7 +182,14 @@ upgrade:
    NOT NULL`. The legacy column was only ever written by the CSV path
    (1.3), so `'csv'` is the truthful label for every row. The insert is
    `ON CONFLICT DO NOTHING`-safe by construction (one row per account).
-3. **Do not drop `accounts.entitlement_id` in this migration.** Every reader
+3. **`data_sources.last_upload_at` (nullable DateTime)** - the CSV path's
+   snapshot stamp, which does not exist today (`sources.py:521` sets only
+   `next_sync_at`). NULL until stage B's first upload writes it with the
+   upload's `now` (`sources.py:373`). The connector stamp needs no new
+   column if the implementer reuses `last_sync_at` written with the
+   snapshot's `now`; if they prefer a separate `last_snapshot_at`, it is
+   added here too.
+4. **Do not drop `accounts.entitlement_id` in this migration.** Every reader
    in 1.4 uses it. It becomes a read-only legacy column; the readers move to
    the junction (section 4) in the same change set that starts writing it,
    and a later migration - 0014 or later, after the owner's amendment -
@@ -176,9 +198,22 @@ upgrade:
    deployment it is bounded by the account count, and it runs in the
    migrate container before the app starts, as every migration does.
 
-downgrade: `op.drop_table("account_entitlements")`. It cannot restore links
-that were created after the backfill, and it does not touch the legacy
-column (which was never unwritten). Say both in the docstring.
+**A NULL stamp holds everything on that path.** The backfilled `'csv'` links
+carry `accounts.last_seen_at` as their stamp and `last_upload_at` is NULL
+until the first stage-B upload; a reader that treated "no stamp" as "older
+than the stamp" would blank every CSV account from SoD on the day the
+migration lands. So the helper's rule has one clause first: if the path's
+stamp is NULL, every link on that path is held. A stamp that does not exist
+yet cannot say a link is stale.
+
+downgrade: drop the stamp column(s) - `last_upload_at`, and
+`last_snapshot_at` if it was added - under `with
+op.batch_alter_table("data_sources") as batch_op:` (SQLite before 3.35
+cannot drop a column in place and the tests run on SQLite; no migration here
+has dropped a column yet, so this is the first), then
+`op.drop_table("account_entitlements")`. It cannot restore links that were
+created after the backfill, and it does not touch the legacy column (which
+was never unwritten). Say both in the docstring.
 
 Cost on the 8090 volume, named plainly: the stack's data survives (the
 migration is additive), the backfill is lossless for every row the model could
@@ -197,7 +232,13 @@ the CSV upload stores. Section 5 puts both to the owner in one paragraph.
   write `(acc.id, ent.id, 'connector', now)` for every `rec.entitlements`
   value (the catalog rows `_ent_for` already resolved - it keeps them in
   `ent_cache`; either read them from there or make the helper return the
-  row), bumping `last_seen_at = now` on links that already exist. A
+  row), stamping every link it states with the snapshot's `now` (the `now`
+  of `sync_worker.py:83`) and bumping `last_seen_at = now` on links that
+  already exist. **It also writes that same `now` to the source as the
+  connector snapshot stamp** - today `last_sync_at` is written at `:309` from
+  a later `utcnow()` of `:285`, which would stale every fresh link (section
+  2); the implementer either sets `last_sync_at` with the snapshot's own
+  `now` or adds `last_snapshot_at`, and the helper reads that one column. A
   `'connector'` link the snapshot no longer states is **left in place with
   its older `last_seen_at` - that is a stale link** (section 2); count it
   as `links_stale`, delete nothing. `'csv'` rows are never touched. Count
@@ -206,17 +247,23 @@ the CSV upload stores. Section 5 puts both to the owner in one paragraph.
   accounts, still CSV's.
 - One helper, `held_entitlements(db, account_ids) -> dict[account_id,
   set[entitlement_id]]`, is the only reader of links. It returns, per
-  account, the **non-stale** links - `last_seen_at` not older than the
-  owning path's latest snapshot - UNION the legacy column (`SELECT id,
-  entitlement_id FROM accounts WHERE entitlement_id IS NOT NULL`) for as
-  long as that column exists, so CSV-sourced accounts keep being seen
-  whether or not the backfill ran. The two SoD queries, the campaigns
-  report, the remediation trigger and the CSV export all call it - not
-  five copies of the join, and none of them can forget the stale filter.
+  account, the **non-stale** links: a link is held when its path's stamp is
+  NULL (a stamp that does not exist yet cannot say a link is stale - section
+  3), or when `last_seen_at >= the snapshot stamp of its path`
+  (`last_snapshot_at` or `last_sync_at` for `'connector'`, `last_upload_at`
+  for `'csv'` - both written with the very `now` the links were stamped with,
+  section 2), UNION the legacy column (`SELECT id, entitlement_id FROM
+  accounts WHERE entitlement_id IS NOT NULL`) for as long as that column
+  exists, so CSV-sourced accounts keep being seen whether or not the backfill
+  ran. The two SoD queries, the campaigns report, the remediation trigger and
+  the CSV export all call it - not five copies of the join, and none of them
+  can forget the stale filter.
 - Tests: a connector-sourced identity with both halves of an active SoD rule
   is a violation (it is not today); a CSV-sourced one still is; an account
   with no links is not; a stale link is counted, kept, and **not** seen by
-  the helper.
+  the helper; **a freshly synced link is held** (the stamp test - a link
+  stamped at the snapshot's `now` must survive its own snapshot's stamp;
+  this is the test that fails if anyone reintroduces the two-`utcnow()` gap).
 - Why first: the schema change is additive (connector accounts have no legacy
   value to lose, the CSV path is untouched, CSV accounts stay visible through
   the helper's union) - but it is **not** free of consequence, and that is
@@ -243,7 +290,11 @@ the CSV upload stores. Section 5 puts both to the owner in one paragraph.
   their older `last_seen_at` - stale, exactly as in stage A - and counted as
   `entitlements_retired`. Nothing is deleted. (Accumulating instead was
   considered and rejected: the export would then list entitlements no file
-  states.) `'connector'` rows are never touched.
+  states.) `'connector'` rows are never touched. The upload **writes the
+  source's `last_upload_at` with the same `now` it stamps the links with**
+  (`sources.py:373`) - the stamp of section 2; without it, every `'csv'`
+  link would be held forever by the NULL clause and retirement would never
+  take effect.
 - `entitlements_superseded` goes to 0 by construction (nothing is replaced)
   and the field is **kept** in the response, documented as always 0 in this
   version and removed in the next - an API field is a contract.
@@ -268,12 +319,13 @@ item; the first sentences are unchanged):
 > `account_entitlements`, each link labelled with the path that stated it
 > (`csv` or `connector`) and carrying its own `last_seen_at`. A link is never
 > deleted while its account and entitlement exist; a snapshot that no longer
-> states it leaves it in place with an older `last_seen_at`, and such a stale
-> link is **not held** - no evaluation, report or export counts it. The CSV
-> upload states the account's full set of `csv` links per file; a connector
-> sync states the account's full set of `connector` links per snapshot. A
-> person's access footprint is the set of non-stale entitlements linked to
-> their linked accounts.
+> states it leaves it in place with a `last_seen_at` older than the path's
+> latest snapshot stamp, and such a stale link is **not held** - no
+> evaluation, report or export counts it. A path whose stamp is not yet set
+> holds all its links. The CSV upload states the account's full set of `csv`
+> links per file; a connector sync states the account's full set of
+> `connector` links per snapshot. A person's access footprint is the set of
+> non-stale entitlements linked to their linked accounts.
 
 The owner paragraph (one yes or no):
 
@@ -314,3 +366,7 @@ The owner paragraph (one yes or no):
 5. Stale links: never deleted, and **not held** - the filter lives in the one
    shared helper every reader calls (`held_entitlements`, section 4), so a
    removed group cannot keep flagging and no reader can forget the rule.
+   The stamp it compares against must be the very `now` the links were
+   stamped with (section 2's trap: `sync_worker.py:83` vs `:285`/`:309`; the
+   CSV path stores no upload stamp today), it lives on the source, and a
+   path with no stamp yet holds all its links (section 3).

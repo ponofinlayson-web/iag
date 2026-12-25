@@ -6,6 +6,23 @@ All notable changes to IAG are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **SCIM responses carry `application/scim+json`.** Every `/api/scim/v2/*`
+  response - resources and the 400/401/404/409/503 error envelopes alike - now
+  uses RFC 7644 §3.1's media type instead of `application/json`; the 204 has
+  no body and therefore no media type. Request bodies are accepted as before
+  (`application/scim+json` or `application/json`). The admin console's
+  `/api/scim/config` and `/api/scim/token` stay `application/json`. The RFC
+  requires the server to answer `scim+json`, so a conformant IdP already
+  accepts it; a client that strictly demands `application/json` back was
+  relying on our deviation. An undefined `/api/scim/v2/...` path - the bare
+  prefix included, any method, `HEAD` and `OPTIONS` too - now answers the SCIM
+  404 envelope in that media type instead of FastAPI's
+  `{"detail": "Not Found"}` / 405 (+`Allow:`) in `application/json`, behind the
+  same bearer gate; the media type follows the path, not the exception class -
+  a `ScimError` raised outside `/api/scim/v2` would still answer JSON.
+
 ### Documentation
 
 - **Screenshot proof number.** `scripts/docs-forge/proof.py` derives a

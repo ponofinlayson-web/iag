@@ -193,10 +193,116 @@ def test_create_media_types_an_idp_may_send(admin_client, content_type, expected
         assert error["schemas"] == [ERROR_URN] and error["status"] == "400"
         assert "detail" in error
         assert created == []  # refused means refused: no identity, no audit row
-    # Pinned, not endorsed: the RESPONSE media type is application/json in both
-    # cases. RFC 7644 s3.1 says a SCIM server SHOULD answer application/scim+json;
-    # TASKS row 27 (proposed) is where that is decided - this line will tell.
-    assert r.headers["content-type"].startswith("application/json")
+    # Row 27 (TASKS): every /api/scim/v2 response, 2xx and the error envelopes
+    # alike, carries RFC 7644's media type - whichever way the client named its body.
+    assert r.headers["content-type"].startswith("application/scim+json")
+
+
+SCIM_MEDIA = "application/scim+json"
+
+
+def _media_type(r) -> str:
+    return r.headers["content-type"].split(";")[0].strip()
+
+
+def test_every_v2_response_carries_the_scim_media_type(admin_client):
+    """RFC 7644 s3.1: the media type of the response body is application/scim+json -
+    for the resource responses and for every error envelope the surface renders
+    (400 validation, 401 token, 404, 409, 503 surface-off). Each exit of the
+    router is exercised once: a dict return (the default response class), the
+    ScimError handler, the RequestValidationError handler, the bare 204."""
+    _set_scim(admin_client)
+    assert _media_type(admin_client.get("/api/scim/v2/ServiceProviderConfig")) == SCIM_MEDIA
+    created = admin_client.post("/api/scim/v2/Users", headers=AUTH, json={
+        "schemas": [USER_URN], "userName": "mt-user", "externalId": "E-MT", "active": True})
+    assert created.status_code == 201, created.text
+    assert _media_type(created) == SCIM_MEDIA
+    assert _media_type(admin_client.get("/api/scim/v2/Users")) == SCIM_MEDIA
+    assert _media_type(admin_client.get("/api/scim/v2/Users/E-MT")) == SCIM_MEDIA
+    assert _media_type(admin_client.patch("/api/scim/v2/Users/E-MT", headers=AUTH,
+                                          json={"schemas": [USER_URN], "Operations": [
+                                              {"op": "replace", "path": "title", "value": "x"}]})) == SCIM_MEDIA
+
+    # the error envelopes - each through the handler that renders it
+    assert _media_type(admin_client.get("/api/scim/v2/Users/nope")) == SCIM_MEDIA  # 404 ScimError
+    dup = admin_client.post("/api/scim/v2/Users", headers=AUTH, json={
+        "schemas": [USER_URN], "userName": "mt-user", "externalId": "E-OTHER"})
+    assert dup.status_code == 409 and _media_type(dup) == SCIM_MEDIA
+    bad = admin_client.post("/api/scim/v2/Users", headers=AUTH, content=b"[]")
+    assert bad.status_code == 400 and _media_type(bad) == SCIM_MEDIA  # RequestValidationError -> 400 envelope
+    gone = admin_client.delete("/api/scim/v2/Users/E-MT", headers=AUTH)
+    # the bare 204: no body, so no Content-Type at all (RFC 9110 s8.6) - Starlette
+    # omits it; there is nothing to label and we do not force one on
+    assert gone.status_code == 204 and gone.content == b"" and "content-type" not in gone.headers
+
+    # N3 (review 068): an UNDEFINED v2 path - any method - is the SCIM 404 envelope
+    # in the SCIM media type, never FastAPI's {"detail": "Not Found"} / 405 in JSON.
+    # HEAD and OPTIONS are in the list too (review 071 R1); HEAD carries headers only.
+    for method, path in (("get", "/api/scim/v2/Groups"), ("post", "/api/scim/v2/Groups"),
+                         ("patch", "/api/scim/v2/Groups/g1"), ("get", "/api/scim/v2/nope/deeper"),
+                         ("head", "/api/scim/v2/Groups"), ("options", "/api/scim/v2/Groups"),
+                         ("get", "/api/scim/v2"), ("get", "/api/scim/v2/")):
+        kwargs = {} if method in ("get", "head", "options") else {"json": {"userName": "x"}}
+        r = getattr(admin_client, method)(path, headers=AUTH, **kwargs)
+        assert r.status_code == 404 and _media_type(r) == SCIM_MEDIA, (method, path, r.text)
+        assert "allow" not in r.headers  # 405 + Allow: was the JSON answer this replaces
+        assert not r.history, (method, path, [h.status_code for h in r.history])  # answered directly, never via a 307
+        if method != "head":
+            assert r.json()["schemas"] == [ERROR_URN] and r.json()["status"] == "404"
+
+    _set_scim(admin_client, enabled=False)
+    off = admin_client.get("/api/scim/v2/Users")
+    assert off.status_code == 503 and _media_type(off) == SCIM_MEDIA  # the surface-off gate
+
+
+def test_401_carries_the_scim_media_type(client):
+    r = client.get("/api/scim/v2/Users", headers={"Authorization": "Bearer wrong"})
+    assert r.status_code in (401, 503)  # 503 until a token exists; either is the SCIM envelope
+    assert r.json()["schemas"] == [ERROR_URN]
+    assert _media_type(r) == SCIM_MEDIA
+    # the catch-all (N3) sits behind the same gate: a stranger gets the token
+    # error, never a hint about which paths exist - HEAD and OPTIONS included (071 R1)
+    for method in ("get", "head", "options"):
+        r = getattr(client, method)("/api/scim/v2/Groups", headers={"Authorization": "Bearer wrong"})
+        assert r.status_code in (401, 503) and _media_type(r) == SCIM_MEDIA, (method, r.status_code)
+        assert "allow" not in r.headers
+
+
+def test_the_console_endpoints_stay_application_json(admin_client):
+    """/api/scim/config and /api/scim/token are the admin console's, not the protocol's."""
+    r = admin_client.get("/api/scim/config")
+    assert r.status_code == 200 and _media_type(r) == "application/json"
+    t = admin_client.post("/api/scim/token")
+    assert t.status_code == 201 and _media_type(t) == "application/json"
+    bad = admin_client.put("/api/scim/config", json={"enabled": "yes"})
+    assert bad.status_code == 400 and _media_type(bad) == "application/json"  # validation path, not v2
+    # and a non-SCIM endpoint is untouched by the SCIM media type
+    assert _media_type(admin_client.get("/api/health")) == "application/json"
+
+
+def test_a_scim_error_raised_outside_v2_keeps_application_json(admin_client):
+    """The media type follows the PATH, not the exception class (goose review
+    064/065 N2): no admin endpoint raises ScimError today; if one ever did, its
+    envelope must not turn scim+json. A throwaway route proves the rule on the
+    real app; it is removed whatever happens."""
+    from starlette.routing import Route
+
+    from app.core.scim import ScimError
+    from app.main import app
+
+    async def _raise(request):
+        raise ScimError(400, "a probe, not a real endpoint")
+
+    # inserted at the FRONT: the SPA's StaticFiles mount on "/" is already in the
+    # table and would swallow the path (404) before a route appended after it
+    probe_route = Route("/api/scim/probe-raise", endpoint=_raise, methods=["GET"])
+    app.router.routes.insert(0, probe_route)
+    try:
+        r = admin_client.get("/api/scim/probe-raise")
+        assert r.status_code == 400 and r.json()["schemas"] == [ERROR_URN]
+        assert _media_type(r) == "application/json"
+    finally:
+        app.router.routes.remove(probe_route)
 
 
 def test_create_409s_on_each_duplicate(admin_client):

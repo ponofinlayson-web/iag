@@ -97,6 +97,34 @@ jobs:
           npm ci
           npm run build
 
+      - name: Bundle size (one line per run)
+        # Exactly one line per run, from this job only: a number that is
+        # greppable must have one source, or a comment or a second job quoting
+        # a result line becomes a false match. The step name leaves the token
+        # out for the same reason - in a job log every line of a step carries
+        # the step's name, and the naive grep should find the two lines that
+        # matter, not the whole step.
+        # No budget gate: a hard limit on a vendor-driven number is deleted on
+        # the next major - the line makes the cost visible, the review decides.
+        # gzip is per FILE and summed (what a browser fetches; one gzip over the
+        # concatenation would share a dictionary and read small). kB = bytes/1000.
+        env:
+          # On pull_request, github.sha is the merge commit (refs/pull/N/merge),
+          # which is on no branch; the house line names the pushed head.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          ls backend/static/assets/*.js >/dev/null
+          js_raw=0; js_gz=0; css_raw=0
+          for f in backend/static/assets/*.js; do
+            js_raw=$((js_raw + $(stat -c%s "$f")))
+            js_gz=$((js_gz + $(gzip -9 -c "$f" | wc -c)))
+          done
+          for f in backend/static/assets/*.css; do
+            css_raw=$((css_raw + $(stat -c%s "$f")))
+          done
+          kb() { awk -v b="$1" 'BEGIN{printf "%.2f", b/1000}'; }
+          echo "BUNDLE_SUMMARY js=$(kb $js_raw)kB js_gzip=$(kb $js_gz)kB css=$(kb $css_raw)kB head=${HEAD_SHA:0:7}"
+
   ui-walkthrough:
     # Non-required until it has been green five runs in a row:
     # a browser job on a fresh compose stack must not block pull requests.

@@ -756,14 +756,14 @@ packaging (v0.1 tag + notes) - user's call on priority.
   before it becomes a PR, the reviewer quotes the BUILD line of that head,
   findings are answered point by point in the PR, the author never reviews
   their own code.
-- **TASKS #1 (OpenHands; PR #26)**: `ci.yml` jobs carry `timeout-minutes`
+- **ci.yml hardening (OpenHands; PR #26)**: `ci.yml` jobs carry `timeout-minutes`
   and the test step no longer hides the suite behind `-x`; the container
   build script (`iag-build.sh`, workspace file) exits truthfully (bash
   guard, pipefail guard, `npm ci` propagated, `BUILD_FAILED` + exit 1).
   goose's review build of 366cd8b on a fresh clone: `363 passed, 3
   warnings in 235.59s (0:03:55)`, `BUILD_SUMMARY pytest_exit=0
   frontend_exit=0 total_seconds=245 head=366cd8b`, `SCRIPT_EXIT=0`.
-- **Release v0.4.0 (TASKS #2, goose)**: version surfaces bumped
+- **Release v0.4.0 (goose)**: version surfaces bumped
   (`pyproject.toml` + `uv.lock`, `package.json` + lock, `main.py` FastAPI
   and `/api/health`, README, SECURITY.md, guide title), CHANGELOG
   `[Unreleased]` folded into `[0.4.0] - 2026-12-24` with the untagged

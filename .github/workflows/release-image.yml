@@ -63,12 +63,13 @@ jobs:
           else
             ver=$py  # dry run: the version in the tree
           fi
-          # Both places that name the version must agree with the tag before
-          # anything is built or pushed: FastAPI(version=) and /api/health
-          # (two hardcoded copies; a release PR can bump one and miss the other).
-          c=$(grep -cF -e "version=\"$ver\"" -e "\"version\": \"$ver\"" backend/app/main.py || true)
-          if [ "$c" -ne 2 ]; then
-            echo "::error::backend/app/main.py names version $ver on $c lines, expected 2 - the version bump is incomplete (docs/release-checklist.md, step 1)"
+          # The code's one version source must agree with the tag before
+          # anything is built or pushed: backend/app/__init__.py's __version__
+          # (main.py's FastAPI(version=), /api/health and the OpenAPI document
+          # all read it; tests/test_version.py pins it equal to pyproject's).
+          c=$(grep -cF "__version__ = \"$ver\"" backend/app/__init__.py || true)
+          if [ "$c" -ne 1 ]; then
+            echo "::error::backend/app/__init__.py states __version__ = \"$ver\" on $c lines, expected 1 - the version bump is incomplete (docs/release-checklist.md, step 1)"
             exit 1
           fi
           {

@@ -6,6 +6,19 @@ All notable changes to IAG are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed (release and pipeline)
+
+- **The version has one source in the code.** `backend/app/__init__.py` states
+  `__version__`; `main.py`'s FastAPI `version=`, `/api/health` and the OpenAPI
+  document read it, where three hand-edited literals used to be.
+  `importlib.metadata` was not an option: the project has no build backend and
+  the image syncs with `--no-install-project`, so there is no `iag` distribution
+  to ask - in the image, in CI or in a dev venv. `pyproject.toml` still states
+  the version for packaging and release tooling; `tests/test_version.py` fails
+  if the two disagree, so a release bumps two files and a half-done one is red.
+  The Release image workflow's `verify` job checks that one file instead of
+  counting two literals in `main.py`; the release checklist names it.
+
 ### Changed
 
 - **SCIM responses carry `application/scim+json`.** Every `/api/scim/v2/*`

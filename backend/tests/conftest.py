@@ -66,11 +66,11 @@ def worker_session(client):
     asyncio.run; pooled connections must never cross loops). Same
     per-test DB as TestClient."""
     from contextlib import asynccontextmanager
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.ext.asyncio import async_sessionmaker
 
     @asynccontextmanager
     async def _factory():
-        engine = create_async_engine(
+        engine = build_engine(
             f"sqlite+aiosqlite:///{client.app.state.test_db_path}")
         maker = async_sessionmaker(engine, class_=AsyncSession,
                                    expire_on_commit=False, autoflush=False)

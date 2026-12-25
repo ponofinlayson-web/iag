@@ -6,7 +6,7 @@ name: Release image
 # On a tag v* (a release is a deliberate act - the owner pushes the tag):
 #   verify  the tag must equal backend/pyproject.toml's version; the backend
 #           suite and the frontend build run on the runner and become the
-#           BUILD_SUMMARY line (the shape every cubicle handoff quotes).
+#           BUILD_SUMMARY line (the shape every build report quotes).
 #   image   buildx builds the Dockerfile (linux/amd64: the host and the CI
 #           runners), pushes with build provenance, pulls the pushed image
 #           back and proves it: /api/health answers the tag's version, the
@@ -89,7 +89,7 @@ jobs:
       - name: The lock is asserted, then installed as committed (what the image ships)
         working-directory: backend
         # `uv run` alone re-resolves a stale lock and goes green on an
-        # environment the image never ships (cubicle review 063, R1).
+        # environment the image never ships.
         run: |
           uv lock --check
           uv sync --frozen

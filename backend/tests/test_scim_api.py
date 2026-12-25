@@ -235,9 +235,9 @@ def test_every_v2_response_carries_the_scim_media_type(admin_client):
     # omits it; there is nothing to label and we do not force one on
     assert gone.status_code == 204 and gone.content == b"" and "content-type" not in gone.headers
 
-    # N3 (review 068): an UNDEFINED v2 path - any method - is the SCIM 404 envelope
+    # an UNDEFINED v2 path - any method - is the SCIM 404 envelope
     # in the SCIM media type, never FastAPI's {"detail": "Not Found"} / 405 in JSON.
-    # HEAD and OPTIONS are in the list too (review 071 R1); HEAD carries headers only.
+    # HEAD and OPTIONS are in the list too; HEAD carries headers only.
     for method, path in (("get", "/api/scim/v2/Groups"), ("post", "/api/scim/v2/Groups"),
                          ("patch", "/api/scim/v2/Groups/g1"), ("get", "/api/scim/v2/nope/deeper"),
                          ("head", "/api/scim/v2/Groups"), ("options", "/api/scim/v2/Groups"),
@@ -281,8 +281,8 @@ def test_the_console_endpoints_stay_application_json(admin_client):
 
 
 def test_a_scim_error_raised_outside_v2_keeps_application_json(admin_client):
-    """The media type follows the PATH, not the exception class (goose review
-    064/065 N2): no admin endpoint raises ScimError today; if one ever did, its
+    """The media type follows the PATH, not the exception class: no admin endpoint
+    raises ScimError today; if one ever did, its
     envelope must not turn scim+json. A throwaway route proves the rule on the
     real app; it is removed whatever happens."""
     from starlette.routing import Route

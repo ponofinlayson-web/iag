@@ -54,7 +54,7 @@ def db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def test_running_the_chain_in_process_leaves_the_loggers_alone(db_path: Path):
     """env.py's fileConfig disables existing loggers unless the caller opts
-    out (N1, review 062). A later test that asserts on caplog - the generic-409
+    out. A later test that asserts on caplog - the generic-409
     constraint log is one - would otherwise see an empty caplog, and a
     negative assertion would pass vacuously."""
     probe = logging.getLogger("iag")  # exists before the run, as the app's do in the suite

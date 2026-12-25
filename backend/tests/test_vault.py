@@ -87,7 +87,7 @@ def test_wrong_key_is_a_connector_key_error_with_the_remedy():
 
 
 def test_plaintext_refusal_never_leaks_a_prefix_of_the_value():
-    # S1 (review 011): on the not-sealed branch the value IS the password.
+    # on the not-sealed branch the value IS the password.
     # The message reaches the 400 body and the sync run's error column, so
     # it must be the fixed template and nothing else - not "a short prefix".
     template = (

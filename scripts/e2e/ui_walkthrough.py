@@ -179,7 +179,7 @@ with sync_playwright() as p:
         narrow.close()
     except Exception as e:  # noqa: BLE001
         record("A1b header fits a 1280 viewport: no horizontal overflow, Logout fully visible", False, e)
-        if narrow is not None:  # review 024 D1: new_context() may itself fail; never mask the real error
+        if narrow is not None:  # new_context() may itself fail; never mask the real error
             try:
                 narrow.close()
             except Exception:  # noqa: BLE001
@@ -380,7 +380,7 @@ with sync_playwright() as p:
         upage.get_by_role("button", name="Set new password").click()
         # A password change ends every session of the person: the
         # changing cookie is deleted, so the browser is back on Sign in. Show
-        # it, then sign in again on the new password (review 015, W1).
+        # it, then sign in again on the new password.
         expect(upage.get_by_role("button", name="Sign in")).to_be_visible()
         shot(upage, "newuser-signed-out-by-change")
         login(upage, "ui.newuser", new_pw)
@@ -530,7 +530,7 @@ with sync_playwright() as p:
         type_like(cpage.get_by_label("Confirm new password"), "CiaPass!2026x")
         cpage.get_by_role("button", name="Set new password").click()
         # As in A10: the change signs the person out; sign in again on the
-        # new password and read the nav on that fresh session (review 015, W1).
+        # new password and read the nav on that fresh session.
         expect(cpage.get_by_role("button", name="Sign in")).to_be_visible()
         login(cpage, "ui.certadmin", "CiaPass!2026x")
         expect(cpage.get_by_role("link", name="Identities")).to_be_visible()

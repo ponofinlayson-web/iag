@@ -19,6 +19,7 @@ import secrets
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
@@ -53,6 +54,14 @@ _WRITABLE_FIELDS = (
 )
 
 
+class ScimJsonResponse(JSONResponse):
+    """Every /api/scim/v2 response, 2xx and the error envelopes alike, carries
+    RFC 7644's media type (s3.1: "The media type of the HTTP request body and
+    response body is application/scim+json"). The admin endpoints under
+    /api/scim (config, token) are the console's and stay application/json."""
+    media_type = "application/scim+json"
+
+
 async def require_scim_token(request: Request, db: DbSession) -> None:
     """SCIM bearer gate: one installation token, constant-time compare.
 
@@ -84,7 +93,8 @@ async def require_scim_token(request: Request, db: DbSession) -> None:
 
 
 router = APIRouter(prefix="/api/scim/v2", tags=["scim"],
-                   dependencies=[Depends(require_scim_token)])
+                   dependencies=[Depends(require_scim_token)],
+                   default_response_class=ScimJsonResponse)
 
 
 async def _get_by_scim_id(db: AsyncSession, scim_id: str) -> Identity:
@@ -323,6 +333,30 @@ async def delete_user(scim_id: str, db: DbSession):
     await _audit_scim_write(db, ident, "scim_user_deprovisioned", "deprovision")
     await db.commit()
     return Response(status_code=204)
+
+
+@router.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+                 include_in_schema=False)
+async def undefined_v2_path(path: str):
+    """Registered LAST, every method the surface speaks - HEAD and OPTIONS
+    included (review 071 R1: named without them, both answered 405 in JSON
+    with an Allow: header): each specific route above wins on its own method.
+    Without it an undefined /api/scim/v2 path fell through to FastAPI's
+    defaults - a {"detail": ...} body in application/json, the one response
+    on the surface that was neither the SCIM envelope nor the SCIM media type
+    (review 068 N3; the 405s are why this is not a GET route). It inherits
+    the router's bearer gate: a stranger learns nothing about which paths
+    exist."""
+    raise ScimError(404, f"No SCIM resource at /{path}")
+
+
+@router.api_route("", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"], include_in_schema=False)
+async def bare_v2_prefix():
+    """The bare prefix /api/scim/v2 itself: {path:path} needs at least one
+    character after the slash, so without this it still fell through to
+    FastAPI's {"detail": "Not Found"} in JSON (review 071 N4, measured here
+    as a 404, not a redirect). The same 404 envelope, the same gate."""
+    raise ScimError(404, "No SCIM resource at /api/scim/v2 - resources are /ServiceProviderConfig, /Users")
 
 
 # --- Management surface (Phase C): session-auth AdminUser, no bearer gate.

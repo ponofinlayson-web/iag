@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Account, Source, SyncRunView } from "../api/client";
 import { Badge, Card, errMsg, Modal, privilegeTone, Typeahead, type TypeaheadItem } from "../components/ui";
@@ -12,6 +13,7 @@ interface PagedAcc {
 type Msg = { setError: (s: string) => void; setNotice: (s: string) => void };
 
 export default function Sources() {
+  const navigate = useNavigate();
   const [sources, setSources] = useState<Source[] | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -19,6 +21,10 @@ export default function Sources() {
   const [accounts, setAccounts] = useState<PagedAcc | null>(null);
   const [syncSource, setSyncSource] = useState<Source | null>(null);
   const [creating, setCreating] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Source | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [entitlementCount, setEntitlementCount] = useState<number | null>(null);
 
   async function loadSources() {
     try {
@@ -76,6 +82,7 @@ export default function Sources() {
     },
     { key: "upload", label: "Upload", sortable: false, render: (s) => <UploadCell source={s} /> },
     { key: "bulk", label: "Bulk link", sortable: false, render: (s) => <BulkCell source={s} /> },
+    { key: "actions", label: "", sortable: false, render: (s) => <DeleteCell source={s} onDelete={openDelete} /> },
   ];
 
   function isConnector(s: Source) {
@@ -104,6 +111,37 @@ export default function Sources() {
       await loadSources();
     } catch (e) {
       setError(errMsg(e));
+    }
+  }
+
+  // The catalog count is not on the list (it would be one more COUNT per row),
+  // so it is fetched when the dialog opens - `total`, so a catalog larger than
+  // a page is not under-counted. A failed fetch opens the dialog without the
+  // number: it is context, not a precondition.
+  function openDelete(s: Source) {
+    setDeleteError("");
+    setEntitlementCount(null);
+    setDeleteTarget(s);
+    api.entitlements
+      .list({ source_id: s.id, page_size: 1 })
+      .then((p) => setEntitlementCount(p.total))
+      .catch(() => setEntitlementCount(null));
+  }
+
+  async function removeSource() {
+    if (!deleteTarget) return;
+    setDeleteError("");
+    setDeleteBusy(true);
+    try {
+      await api.sources.remove(deleteTarget.id);
+      setNotice(`Deleted ${deleteTarget.name}.`);
+      setDeleteTarget(null);
+      if (selected === deleteTarget.id) setSelected(null);
+      await loadSources();
+    } catch (e) {
+      setDeleteError(errMsg(e));
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
@@ -170,7 +208,47 @@ export default function Sources() {
           </table>
         </Card>
       )}
+      {deleteTarget && (
+        <Modal title={`Delete ${deleteTarget.name}?`} onClose={() => setDeleteTarget(null)} initialFocus="last">
+          <p>
+            Permanently deletes <strong>{deleteTarget.name}</strong> and its{" "}
+            <strong>{deleteTarget.account_count} account{deleteTarget.account_count === 1 ? "" : "s"}</strong>
+            {entitlementCount != null && (
+              <>
+                {" "}
+                and <strong>
+                  {entitlementCount} entitlement{entitlementCount === 1 ? "" : "s"}
+                </strong>{" "}
+                in the catalog
+              </>
+            )}
+            , plus its sync history. The audit entry names any inactive SoD rules removed with the catalog.
+          </p>
+          {deleteError && <p className="error-text">{deleteError}</p>}
+          <div className="actions">
+            <button disabled={deleteBusy} onClick={() => void removeSource()}>
+              {deleteBusy ? "Deleting…" : "Delete"}
+            </button>
+            {/active SoD rule/i.test(deleteError) && (
+              <button className="secondary" onClick={() => navigate("/sod")}>
+                Go to SoD Rules
+              </button>
+            )}
+            <button className="secondary" onClick={() => setDeleteTarget(null)}>
+              Cancel
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
+  );
+}
+
+function DeleteCell({ source, onDelete }: { source: Source; onDelete: (s: Source) => void }) {
+  return (
+    <button className="secondary" onClick={() => onDelete(source)}>
+      Delete
+    </button>
   );
 }
 

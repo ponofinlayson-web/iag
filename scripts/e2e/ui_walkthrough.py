@@ -1,4 +1,4 @@
-"""End-to-end UI walkthrough: 23 checks across 15 acts in a real Chromium, like a person.
+"""End-to-end UI walkthrough: 27 checks across 16 acts in a real Chromium, like a person.
 
 Drives the admin interface the way a user does - clicks, per-key typing,
 hover, a screenshot after every step - against a stack with a FRESH database
@@ -553,6 +553,77 @@ with sync_playwright() as p:
     except Exception as e:  # noqa: BLE001
         record("A15b/c cert admin permissions", False, e)
         shot(cpage, "certadmin-FAIL")
+
+    # ------------------------------------------------------ Act 16: Sources > Delete source
+    # Seeds through the API (the admin page's context carries the session
+    # cookie): a CSV source with two catalog rows, and an active SoD rule on
+    # them - so the first delete answers 409 and the dialog offers the way
+    # to the rules. Then the rule is deactivated through the API and the
+    # delete goes through: the row leaves the list and the notice names it.
+    src_name = f"E-UI-SRC-{random.randint(100, 999)}"
+    try:
+        close_modals(page)
+        r = page.request.post(BASE + "/api/sources", data=json.dumps({"name": src_name, "source_type": "csv"}),
+                               headers={"Content-Type": "application/json"})
+        assert r.ok, f"create source {r.status}: {r.text()}"
+        sid = r.json()["id"]
+        r = page.request.post(
+            BASE + f"/api/sources/{sid}/upload",
+            multipart={"file": {"name": "access.csv", "mimeType": "text/csv",
+                                "buffer": b"account,entitlement\nann,Admin\nbob,Audit\n"}},
+        )
+        assert r.ok, f"upload {r.status}: {r.text()}"
+        r = page.request.get(BASE + f"/api/entitlements?source_id={sid}&page_size=10")
+        assert r.ok, f"entitlements {r.status}: {r.text()}"
+        ents = r.json()["items"]
+        assert len(ents) == 2, f"expected 2 catalog rows, got {ents}"
+        r = page.request.post(BASE + "/api/sod/rules",
+                              data=json.dumps({"name": f"{src_name} rule",
+                                               "entitlement_a_id": ents[0]["id"],
+                                               "entitlement_b_id": ents[1]["id"]}),
+                              headers={"Content-Type": "application/json"})
+        assert r.ok, f"rule {r.status}: {r.text()}"
+        rule_id = r.json()["id"]
+
+        page.get_by_role("link", name="Sources").click()
+        page.wait_for_load_state("networkidle")
+        row_for(page, src_name).get_by_role("button", name="Delete").click()
+        modal = page.locator(".modal")
+        expect(modal.get_by_text(re.compile(f"^Delete {src_name}"))).to_be_visible()
+        expect(modal.get_by_text(re.compile(r"2 accounts and 2 entitlements"))).to_be_visible()
+        shot(page, "sources-delete-confirm")
+        focused = page.evaluate("document.activeElement ? document.activeElement.textContent.trim() : ''")
+        record("A16a delete dialog: counts (2 accounts, 2 entitlements), Cancel focused", focused == "Cancel", f"focused={focused!r}")
+        modal.get_by_role("button", name="Delete", exact=True).click()
+        expect(modal.locator(".error-text")).to_contain_text("active SoD rule")
+        expect(modal.locator(".error-text")).to_contain_text(f"{src_name} rule")
+        expect(modal.get_by_role("button", name="Go to SoD Rules")).to_be_visible()
+        shot(page, "sources-delete-409")
+        record("A16b Delete with an active rule -> 409 names the rule, 'Go to SoD Rules' offered", True)
+        modal.get_by_role("button", name="Go to SoD Rules").click()
+        page.wait_for_load_state("networkidle")
+        expect(page).to_have_url(re.compile(r"/sod$"))
+        expect(page.get_by_role("button", name="Create rule")).to_be_visible()
+        record("A16c 'Go to SoD Rules' lands on the rules page", True)
+        r = page.request.put(BASE + f"/api/sod/rules/{rule_id}",
+                             data=json.dumps({"name": f"{src_name} rule",
+                                              "entitlement_a_id": ents[0]["id"],
+                                              "entitlement_b_id": ents[1]["id"],
+                                              "severity": "high", "is_active": False}),
+                             headers={"Content-Type": "application/json"})
+        assert r.ok, f"deactivate rule {r.status}: {r.text()}"
+        page.get_by_role("link", name="Sources").click()
+        page.wait_for_load_state("networkidle")
+        row_for(page, src_name).get_by_role("button", name="Delete").click()
+        modal = page.locator(".modal")
+        modal.get_by_role("button", name="Delete", exact=True).click()
+        expect(page.locator(".ok-text")).to_have_text(re.compile(f"Deleted {src_name}"))
+        expect(row_for(page, src_name)).to_have_count(0)
+        shot(page, "sources-deleted")
+        record("A16d rule deactivated -> Delete 200: notice names the source, row gone", True)
+    except Exception as e:  # noqa: BLE001
+        record("A16 Sources delete", False, e)
+        shot(page, "sources-delete-FAIL")
 
     browser.close()
 

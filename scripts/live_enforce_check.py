@@ -10,10 +10,14 @@ has no local tenant: that arm stays MockTransport-proven (tests); this
 script proves ldap + sql write-back live.
 
 Legs:
- 1. bootstraps OpenLDAP for enforcement (memberOf overlay repointed to
-    groupOfNames/member when needed + member re-touch so back-links
-    compute — osixia default overlay targets uniqueMember; no config
-    volume is mounted, so bootstrap is idempotent, per-run).
+ 1. asserts OpenLDAP's memberOf overlay is configured for groupOfNames/
+    member (the 2.x image does this at bootstrap from
+    OPENLDAP_BOOTSTRAP_MEMBEROF; the 1.x image left it to this script,
+    which repointed it by hand) - read with slapcat, since the 2.x image
+    closes cn=config to peercred - and re-touches the seeded members,
+    which is what computes their memberOf: the seed is slapadded, and
+    slapadd bypasses the overlay. No config volume is mounted, so
+    bootstrap is idempotent, per-run.
  2. ldap remove_entitlement E2E: source -> connector -> sync (memberOf
     truth) -> psql-bind account.entitlement_id (E2E test house style;
     connector sync leaves it null by design and no API sets it) ->
@@ -48,7 +52,7 @@ LDAP = os.environ.get("IAG_OPENLDAP_CONTAINER", "iag-openldap")
 PW = os.environ.get("IAG_BOOTSTRAP_ADMIN_PASSWORD", "")
 APP_DB_PW = os.environ.get("IAG_APP_DB_PASSWORD", "")
 
-LDAP_HOST = "ldap://iag-openldap:389"
+LDAP_HOST = "ldap://iag-openldap:3890"  # osixia/openldap 2.x listens on 3890 (1.x: 389)
 ROOT_DN = "cn=admin,dc=iagldap,dc=local"
 ROOT_PW = "iag-ldap-proof-admin"
 BASE_DN = "dc=iagldap,dc=local"
@@ -136,33 +140,26 @@ except RuntimeError as e:
     sys.exit(f"iag-openldap not reachable: {e}\n"
              "docker compose --profile connectors up -d iag-openldap")
 
-# memberOf overlay must target groupOfNames/member (osixia default is
-# uniqueMember); idempotent: only rewrite when actually different.
-overlay = docker_exec(LDAP, [
-    "ldapsearch", "-Q", "-Y", "EXTERNAL", "-H", "ldapi://", "-b",
-    "olcOverlay={0}memberof,olcDatabase={1}mdb,cn=config", "-s", "base",
-    "-LLL", "olcMemberOfGroupOC", "olcMemberOfMemberAD",
-])
-if "groupOfNames" not in overlay or "memberAD: member" not in overlay:
-    fix = (
-        "dn: olcOverlay={0}memberof,olcDatabase={1}mdb,cn=config\n"
-        "changetype: modify\n"
-        "replace: olcMemberOfGroupOC\nolcMemberOfGroupOC: groupOfNames\n"
-        "-\n"
-        "replace: olcMemberOfMemberAD\nolcMemberOfMemberAD: member\n"
-    )
-    with tempfile.NamedTemporaryFile("w", suffix=".ldif", delete=False) as f:
-        f.write(fix)
-        local = f.name
-    subprocess.run(["docker", "cp", local, f"{LDAP}:/tmp/_fix.ldif"], check=True)
-    os.unlink(local)
-    docker_exec(LDAP,
-                ["ldapmodify", "-Q", "-Y", "EXTERNAL", "-H", "ldapi://",
-                 "-f", "/tmp/_fix.ldif"])
-    log("memberOf overlay repointed to groupOfNames/member")
+# memberOf overlay must target groupOfNames/member. The 2.x image configures
+# it at bootstrap (OPENLDAP_BOOTSTRAP_MEMBEROF in compose.yaml); this asserts
+# that and stops if it is not so - a repoint by hand here would only mask a
+# compose mistake the smoke job should catch. Read with slapcat, not
+# ldapsearch: the image closes cn=config to EXTERNAL/peercred (olcAccess "by
+# * none"; 1.x let it through), and slapcat needs no socket or secret.
+config = docker_exec(LDAP, ["slapcat", "-n", "0"])
+OVERLAY_DN = "olcOverlay={0}memberof,olcDatabase={1}mdb,cn=config"
+record = next((r for r in config.split("\n\n") if r.lstrip().startswith(f"dn: {OVERLAY_DN}\n")), "")
+if "olcMemberOfGroupOC: groupOfNames" not in record or "olcMemberOfMemberAD: member" not in record:
+    sys.exit("memberOf overlay is not groupOfNames/member at " + OVERLAY_DN +
+             " - expected OPENLDAP_BOOTSTRAP_MEMBEROF in compose.yaml to set it. Record:\n"
+             + (record or "(no such entry under cn=config)\n"))
+log("memberOf overlay: groupOfNames/member (configured by the image)")
 
-# seeded members predate any overlay state -> re-touch so back-links
-# compute. Recover from any state: first ADD any missing expected
+# re-touch the seeded members: REQUIRED, not belt-and-braces. The seed is
+# loaded with slapadd, which bypasses the overlay's add hook, so right after
+# bootstrap the members carry no memberOf (reproduced on the host). The
+# delete+add below goes through the overlay and is what computes the
+# back-links. Recover from any state: first ADD any missing expected
 # member (an earlier interrupted run can leave the group drained),
 # then interleaved delete+add per member - groupOfNames requires at
 # least one member, so never touch below that.

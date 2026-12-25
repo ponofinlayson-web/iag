@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+from app.db import build_engine_sync
 
 PEOPLE = (
     "employee_id,username,email,first_name,last_name,department,manager_employee_id\n"
@@ -48,8 +49,8 @@ def _setup(admin_client, name_suffix="") -> tuple[int, list[int]]:
 def _actions(admin_client, review_id: int) -> list[dict]:
     """Phase D ships the API; until then read via DB (same-TX assertion)."""
     from app.models.remediation import RemediationAction
-    from sqlalchemy import create_engine, text
-    engine = create_engine(f"sqlite:///{admin_client.app.state.test_db_path}")
+    from sqlalchemy import text
+    engine = build_engine_sync(f"sqlite:///{admin_client.app.state.test_db_path}")
     with engine.connect() as conn:
         rows = conn.execute(text(
             "SELECT id, rule_id, action_type, status, requires_approval, snapshot "
@@ -159,8 +160,8 @@ def test_audit_entry_and_chain_valid(admin_client):
 def _make_rule(admin_client, name, source_id=None, privilege=None, pattern=None,
                action="notify_owner", require_approval=False, webhook_url=None):
     """Phase D ships the rules API; until then insert via DB."""
-    from sqlalchemy import create_engine, text
-    engine = create_engine(f"sqlite:///{admin_client.app.state.test_db_path}")
+    from sqlalchemy import text
+    engine = build_engine_sync(f"sqlite:///{admin_client.app.state.test_db_path}")
     with engine.begin() as conn:
         conn.execute(text(
             "INSERT INTO remediation_rules "
@@ -176,8 +177,8 @@ def _make_rule(admin_client, name, source_id=None, privilege=None, pattern=None,
 
 def _set_config(admin_client, enabled=True, default_action="notify_owner",
                 require_high=True):
-    from sqlalchemy import create_engine, text
-    engine = create_engine(f"sqlite:///{admin_client.app.state.test_db_path}")
+    from sqlalchemy import text
+    engine = build_engine_sync(f"sqlite:///{admin_client.app.state.test_db_path}")
     with engine.begin() as conn:
         conn.execute(text(
             "INSERT INTO remediation_settings (id, config) VALUES (1, :cfg) "
@@ -188,8 +189,8 @@ def _set_config(admin_client, enabled=True, default_action="notify_owner",
 
 
 def _rule_stats(admin_client, name):
-    from sqlalchemy import create_engine, text
-    engine = create_engine(f"sqlite:///{admin_client.app.state.test_db_path}")
+    from sqlalchemy import text
+    engine = build_engine_sync(f"sqlite:///{admin_client.app.state.test_db_path}")
     with engine.connect() as conn:
         row = conn.execute(text(
             "SELECT times_triggered, times_executed, times_failed "

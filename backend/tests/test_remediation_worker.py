@@ -15,11 +15,12 @@ from app.models.remediation import RemediationStatus
 # Reuse the trigger-suite scaffolding (setup -> revoke -> actions exist).
 from tests.test_remediation_trigger import _make_rule, _setup  # noqa: F401
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
+from app.db import build_engine_sync
 
 
 def _db_engine(admin_client):
-    return create_engine(f"sqlite:///{admin_client.app.state.test_db_path}")
+    return build_engine_sync(f"sqlite:///{admin_client.app.state.test_db_path}")
 
 
 def _revoke_low(admin_client, rule_name, **rule_kw):

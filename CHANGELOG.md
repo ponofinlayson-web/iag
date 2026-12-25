@@ -138,6 +138,28 @@ All notable changes to IAG are documented here. Format follows
 
 ### Build
 
+- **The SQLite foreign-key pragma is bound to the engine it serves.** The
+  `connect` listener that runs `PRAGMA foreign_keys=ON` was registered on
+  the `Engine` class - so it fired for every engine in the process - and
+  then asked the module-global app engine which dialect it was serving.
+  Right only while the app engine is the SQLite one; the day it is Postgres
+  and a test engine is SQLite, the pragma silently stops firing and the
+  tests' delete semantics drift from production's. Now `build_engine`
+  registers the listener on the SQLite engine it builds (the hook inspects
+  nothing), and a sync twin, `build_engine_sync`, does the same for the
+  sync callers - Alembic, scripts, sync probes in tests. The dialect is
+  deliberately unreachable from a class-wide `connect` listener (the
+  DBAPI connection carries none), which is why this is per-engine
+  registration and not a one-line dialect check. Thirteen test sites built
+  SQLite engines with a raw `create_engine` and had FK enforcement only as
+  a side effect of the class-wide hook; under the per-engine bind they
+  would have lost it with nothing red (a raw `create_engine("sqlite://")`
+  reports `foreign_keys = 0`). They now come from the two factories, and a
+  guard test fails on any SQLite engine a test builds outside them. Left
+  raw on purpose: `connectors._sql_engine` (read-only SQL probe) and
+  `alembic/env.py` (DDL only - SQLite batch migrations are safer with FK
+  enforcement off).
+
 - **The frontend bundle's size is printed by CI.** `frontend-build` ends with
   one line, `BUNDLE_SUMMARY js=<raw>kB js_gzip=<gzip>kB css=<raw>kB head=<7>`
   (gzip per file, summed; kB = bytes/1000), so a change to the bundle shows

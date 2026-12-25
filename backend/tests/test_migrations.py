@@ -25,7 +25,8 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import inspect
+from app.db import build_engine_sync, build_engine
 
 from app.db import Base
 from app.models import *  # noqa: F401,F403 - register every model on Base.metadata
@@ -105,12 +106,12 @@ def test_upgrade_from_0011_seeds_the_counter_from_the_max(db_path: Path):
 
     import asyncio
 
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from app.core.counters import ENTITLEMENTS, next_id
 
     async def allocate() -> list[int]:
-        engine = create_async_engine(f"sqlite+aiosqlite:///{db_path}")
+        engine = build_engine(f"sqlite+aiosqlite:///{db_path}")
         try:
             async with async_sessionmaker(engine, class_=AsyncSession, autoflush=False)() as s:
                 return [await next_id(s, ENTITLEMENTS), await next_id(s, ENTITLEMENTS)]
@@ -141,12 +142,12 @@ def test_upgrade_head_on_an_empty_file_matches_the_models(db_path: Path):
     file - a model column with no migration, the reverse - are caught."""
     command.upgrade(_alembic(), "head")
     models_path = db_path.parent / "create_all.db"
-    models_engine = create_engine(f"sqlite:///{models_path}")
+    models_engine = build_engine_sync(f"sqlite:///{models_path}")
     Base.metadata.create_all(models_engine)
     models_engine.dispose()
 
     def schema_of(url: str) -> dict[str, set[str]]:
-        engine = create_engine(url)
+        engine = build_engine_sync(url)
         try:
             with engine.connect() as conn:
                 insp = inspect(conn)

@@ -25,6 +25,7 @@ from app.core.settings import Settings  # noqa: E402
 from app.models.source import DataSource  # noqa: E402
 
 from tests.test_remediation_trigger import _make_rule  # noqa: F401,E402
+from app.db import build_engine, build_engine_sync
 
 # The trigger suite's _setup builds a csv-shaped world; enforcement needs
 # connector sources, so this suite has its own thinner setup: identities +
@@ -44,9 +45,7 @@ ACCESS = (
 
 
 def _db_engine(admin_client):
-    from sqlalchemy import create_engine
-
-    return create_engine(f"sqlite:///{admin_client.app.state.test_db_path}")
+    return build_engine_sync(f"sqlite:///{admin_client.app.state.test_db_path}")
 
 
 def _row(admin_client, sql, params=None):
@@ -88,9 +87,9 @@ def _setup_world(admin_client, suffix: str, source_type: str,
     assert r.status_code == 200, r.text
     async def seed():
         from sqlalchemy import select
-        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+        from sqlalchemy.ext.asyncio import async_sessionmaker
 
-        engine = create_async_engine(
+        engine = build_engine(
             f"sqlite+aiosqlite:///{admin_client.app.state.test_db_path}")
         maker = async_sessionmaker(engine, expire_on_commit=False)
         async with maker() as s:

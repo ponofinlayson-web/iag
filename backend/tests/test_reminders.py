@@ -7,6 +7,7 @@ import sqlite3
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.db import build_engine
 
 from app.core.email_worker import run_pass
 from app.core.settings import Settings
@@ -55,11 +56,11 @@ def worker_session(client):
     so pooled connections must never cross loops (aiosqlite would reject them).
     Same per-test DB file as the TestClient override."""
     from contextlib import asynccontextmanager
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.ext.asyncio import async_sessionmaker
 
     @asynccontextmanager
     async def _factory():
-        engine = create_async_engine(
+        engine = build_engine(
             f"sqlite+aiosqlite:///{client.app.state.test_db_path}")
         maker = async_sessionmaker(engine, class_=AsyncSession,
                                    expire_on_commit=False, autoflush=False)
@@ -188,7 +189,7 @@ def test_role_checks(client):
     assert client.get("/api/reminders/campaigns/1").status_code == 401
     # reviewer role must be 403 (CertAdminUser only)
     from app.core.security import hash_password
-    from app.db import Base, build_engine
+    from app.db import Base
     from app.models.identity import Identity
     from app.models.user import Role, User
     from sqlalchemy.ext.asyncio import async_sessionmaker

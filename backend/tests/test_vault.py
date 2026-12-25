@@ -9,6 +9,7 @@ from cryptography.fernet import Fernet
 from app.core import vault
 from app.core.settings import Settings
 from app.models.source import DataSource, SourceType
+from app.db import build_engine
 
 KEY = vault.generate_key()
 KEY2 = vault.generate_key()
@@ -163,9 +164,9 @@ def sessionmaker(client):
     """An `async_sessionmaker` on the per-test DB - the same shape as
     `app.db.SessionLocal`, which is what `vault._main` hands to rotate /
     decrypt_all. One engine per test; dispose is best effort."""
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    engine = create_async_engine(f"sqlite+aiosqlite:///{client.app.state.test_db_path}")
+    engine = build_engine(f"sqlite+aiosqlite:///{client.app.state.test_db_path}")
     maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False, autoflush=False)
     yield maker
     asyncio.run(engine.dispose())

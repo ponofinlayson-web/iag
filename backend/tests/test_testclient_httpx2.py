@@ -1,4 +1,4 @@
-"""Row 22: the test client runs on httpx2, the runtime stays on httpx.
+"""The test client runs on httpx2, the runtime stays on httpx.
 
 starlette 1.6.0's TestClient imports httpx2 first and falls back to `httpx` with a
 StarletteDeprecationWarning (seen on #41 at `fastapi/testclient.py:1`). The dev group

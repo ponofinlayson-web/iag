@@ -193,7 +193,7 @@ def test_create_media_types_an_idp_may_send(admin_client, content_type, expected
         assert error["schemas"] == [ERROR_URN] and error["status"] == "400"
         assert "detail" in error
         assert created == []  # refused means refused: no identity, no audit row
-    # Row 27 (TASKS): every /api/scim/v2 response, 2xx and the error envelopes
+    # Every /api/scim/v2 response, 2xx and the error envelopes
     # alike, carries RFC 7644's media type - whichever way the client named its body.
     assert r.headers["content-type"].startswith("application/scim+json")
 

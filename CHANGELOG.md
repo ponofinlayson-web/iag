@@ -85,6 +85,15 @@ All notable changes to IAG are documented here. Format follows
 
 ### Build
 
+- **Two suite flakes end.** The webhook test's local HTTP server binds port 0
+  instead of a fixed 8641 - two suites on one machine (two host builds at once)
+  raced for it and one failed with "Address already in use". And
+  `asyncio_default_fixture_loop_scope = "function"` is set explicitly in
+  `pyproject.toml`: pytest-asyncio's "unset" warning printed at load on every
+  run and was counted in the summary on some, so the suite read 3 or 4 warnings
+  from run to run with no change to explain it. The count is now the same on
+  every run.
+
 - **Nightly CI.** `ci.yml` runs `backend-tests` and `ui-walkthrough` on a
   schedule (`17 3 * * *`, main's HEAD) between releases, so drift - a dependency,
   a flaky test, a browser - surfaces while main is quiet instead of on the next

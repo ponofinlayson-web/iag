@@ -164,9 +164,6 @@ def test_cancelled_mid_flight_never_resurrected(admin_client, worker_session):
 
 def test_webhook_success_via_local_http(admin_client, worker_session):
     cid, rids = _setup(admin_client, "w5")
-    _revoke_low(admin_client, "w-hook", action="webhook",
-                webhook_url="http://127.0.0.1:8641/hook")
-    action_id = _pending_actions(admin_client)[0]["id"]
 
     received = []
 
@@ -182,10 +179,17 @@ def test_webhook_success_via_local_http(admin_client, worker_session):
         def log_message(self, *a):
             pass
 
-    server = HTTPServer(("127.0.0.1", 8641), Handler)
+    # Port 0: the OS picks a free one, so two suites on one machine cannot race
+    # for it (a fixed port made a concurrent run fail with "Address already in
+    # use"). The server must exist before the URL is stored on the rule.
+    server = HTTPServer(("127.0.0.1", 0), Handler)
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()
     try:
+        _revoke_low(admin_client, "w-hook", action="webhook",
+                    webhook_url=f"http://127.0.0.1:{server.server_address[1]}/hook")
+        action_id = _pending_actions(admin_client)[0]["id"]
+
         async def run():
             async with worker_session() as maker:
                 return await run_pass(maker)

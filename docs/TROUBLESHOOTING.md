@@ -173,12 +173,14 @@ PR #29.
 
 ## Connectors: the bind account is never imported as an account, and the sync run shows skip 1
 
-**What you see** - the source's sync history line ends with the `skip` count,
-for example:
+**What you see** - the source's sync history line, with the run's counts in
+place of the placeholders:
 
 ```text
-12 fetched / +11 acc / 1 upd / 14 ent / 0 linked / miss 0 / skip 1
+<n> fetched / +<n> acc / <n> upd / <n> ent / <n> linked / miss <n> / skip <n>
 ```
+
+A run that imported the bind account, for example, ends `... / miss 0 / skip 1`.
 
 The number is the run's `entries_skipped` stat.
 
@@ -307,7 +309,7 @@ token was generated.
 `detail` list whose entries carry `type`, `loc`, `msg` and, where the rule
 has one, `ctx` - and no `input`:
 
-```text
+```text <!-- unpinnable: the 422 envelope is FastAPI's RequestValidationError body, not IAG text; IAG's part is the redaction of the submitted value, tested in backend/tests/test_validation_errors.py -->
 {"detail": [{"type": "<error type>", "loc": ["body", "<field>"], "msg": "<validator message>", "ctx": {...}}]}
 ```
 
@@ -363,9 +365,10 @@ walkthrough, Acts 13a and 13b.
 shows the 409 `detail` in its error text, and nothing is written:
 
 ```text
-username 'ui.person' is already in use
+<label> '<value>' is already in use
 ```
 
+With a taken username, for example: `username 'ui.person' is already in use`.
 The same form for the other unique values: `email '<value>' is already in use`
 and, for the employee ID, `employee_id <value> already exists`.
 

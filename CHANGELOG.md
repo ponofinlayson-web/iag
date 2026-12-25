@@ -128,7 +128,9 @@ All notable changes to IAG are documented here. Format follows
   fetches the bytes that digest names: a tag that moves upstream does not change the
   stack. Dependabot moves a tag and its digest together (`docker-compose` for the
   stack, `docker` for the `Dockerfile`): minors and patches grouped weekly, a major on
-  its own.
+  its own - except `postgres` and `openldap`, whose majors are migrations (the postgres
+  18+ image moves the data directory; openldap 2.x renamed its variables and ports)
+  and are not proposed.
 
 - **`passlib` is no longer a dependency.** It was declared in
   `backend/pyproject.toml` but never imported: passwords are hashed with

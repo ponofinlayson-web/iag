@@ -61,6 +61,15 @@ updates:
       timezone: UTC
     cooldown:
       default-days: 3
+    ignore:
+      # a major of the database or of the directory is a migration, not an update: the
+      # postgres 18+ images move the data directory (pg_upgrade), openldap 2.x renamed
+      # its variables and moved its ports. Both were read as pull requests and closed
+      # into tasks; neither is proposed again.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+      - dependency-name: osixia/openldap
+        update-types: ["version-update:semver-major"]
     groups:
       docker-compose:
         patterns: ["*"]

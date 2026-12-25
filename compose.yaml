@@ -1,8 +1,13 @@
 name: iag
 
+# Every image is pinned by tag + digest. The digest is the manifest list's, so the
+# pin holds on every platform, and a pull fetches the bytes the digest names - a tag
+# that moves upstream does not move this stack. Dependabot's `docker-compose`
+# ecosystem (.github/dependabot.yml) bumps tag and digest together.
+
 services:
   iag-db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     container_name: iag-db
     environment:
       POSTGRES_USER: iag_migrate
@@ -112,7 +117,7 @@ services:
     container_name: iag-app-3
 
   iag-nginx:
-    image: nginx:alpine
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     container_name: iag-nginx
     volumes:
       - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
@@ -132,7 +137,7 @@ services:
   iag-glauth:
     # optional LDAP directory for live connector proofs — compose profile
     # "connectors"; never started by the default stack.
-    image: glauth/glauth:latest
+    image: glauth/glauth:v2.5.5@sha256:075172abb6bbb675994c426c9f0eddd010cabb3a93dd44c45956e1bb206c5590
     container_name: iag-glauth
     profiles: ["connectors"]
     volumes:
@@ -148,7 +153,7 @@ services:
     # enforcement writes. memberOf overlay keeps the sync side
     # (back-link reads) live-computed. Profile "connectors" alongside
     # glauth; never started by the default stack.
-    image: osixia/openldap:1.5.0
+    image: osixia/openldap:1.5.0@sha256:18742e9c449c9c1afe129d3f2f3ee15fb34cc43e5f940a20f3399728f41d7c28
     container_name: iag-openldap
     profiles: ["connectors"]
     environment:

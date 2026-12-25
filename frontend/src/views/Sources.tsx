@@ -82,7 +82,7 @@ export default function Sources() {
     },
     { key: "upload", label: "Upload", sortable: false, render: (s) => <UploadCell source={s} /> },
     { key: "bulk", label: "Bulk link", sortable: false, render: (s) => <BulkCell source={s} /> },
-    { key: "actions", label: "", sortable: false, render: (s) => <DeleteCell source={s} onDelete={openDelete} /> },
+    { key: "actions", label: "Actions", sortable: false, render: (s) => <DeleteCell source={s} onDelete={openDelete} /> },
   ];
 
   function isConnector(s: Source) {

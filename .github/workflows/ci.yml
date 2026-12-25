@@ -191,6 +191,9 @@ jobs:
           GL_SVC_PW: iag-ldap-proof-svc
           GL_URL: ldap://iag-glauth:3893
           GL_BASE: dc=glauth,dc=com
+          # On pull_request, github.sha is the merge commit (refs/pull/N/merge,
+          # on no branch); the PR's head is what a handoff names.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -u
           search() { docker compose exec -T iag-openldap ldapsearch -o nettimeout=5 -LLL -x \
@@ -215,7 +218,7 @@ jobs:
             echo "--- iag-glauth logs:"; docker compose logs --tail 40 iag-glauth
             exit 1
           fi
-          echo "CONNECTORS_SMOKE openldap=ok glauth=ok head=${GITHUB_SHA:0:7}"
+          echo "CONNECTORS_SMOKE openldap=ok glauth=ok head=${HEAD_SHA:0:7}"
 
       - name: Stop the profile
         if: always()

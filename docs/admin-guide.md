@@ -8,11 +8,12 @@
 > validated live in the session dated 2026-08-26, in the 2026-12-22
 > re-validation (the source editing, password and connector passages and
 > Appendix B), or in the 2026-12-23 session (identity and user management,
-> deactivation and sessions, Appendix C). The validation evidence is
-> summarized in
+> deactivation and sessions, Appendix C), or in the 2026-12-25 session
+> (deleting a source, Appendix E). The validation evidence is summarized in
 > [Appendix A](#appendix-a--validation-evidence-2026-08-26),
-> [Appendix B](#appendix-b--validation-evidence-2026-12-22) and
-> [Appendix C](#appendix-c--validation-evidence-2026-12-23).
+> [Appendix B](#appendix-b--validation-evidence-2026-12-22),
+> [Appendix C](#appendix-c--validation-evidence-2026-12-23) and
+> [Appendix E](#appendix-e--validation-evidence-2026-12-25).
 
 ---
 
@@ -45,7 +46,8 @@
 11. [Appendix B — Validation evidence (2026-12-22)](#appendix-b--validation-evidence-2026-12-22)
 12. [Appendix C — Validation evidence (2026-12-23)](#appendix-c--validation-evidence-2026-12-23)
 13. [Appendix D — Release check (v0.4.0, 2026-12-24)](#appendix-d--release-check-v040-2026-12-24)
-14. [Where to read more](#14-where-to-read-more)
+14. [Appendix E — Validation evidence (2026-12-25)](#appendix-e--validation-evidence-2026-12-25)
+15. [Where to read more](#15-where-to-read-more)
 
 ---
 
@@ -239,6 +241,22 @@ cannot silently wipe a field; a blank `description` or `owner_employee_id`
 clears it. Retyping a source that still holds connector config or a connector
 secret is refused (409) — both are adapter-specific; clear the connector first with
 `DELETE /api/sources/{id}/connector`. **[V]**
+
+**Deleting a source.** `DELETE /api/sources/{id}` removes the source and
+everything that hangs off it: its accounts, its entitlement catalog and its
+sync runs (the database cascades; a CSV source and an LDAP source behave the
+same). Inactive SoD rules that pointed into the catalog are removed with it
+and named in the audit. Active ones block the delete: the call answers
+**409** with a message of the form `Source is referenced by active SoD
+rule(s): <rule names>. Deactivate or retarget the rule(s) before deleting
+the source` — so the catalog cannot vanish out from under a rule that is
+still enforcing. Deactivate or retarget those rules under SoD Rules, then
+repeat the delete. The `source_deleted` audit entry records what went:
+`accounts_deleted`, `entitlements_deleted`, and `rules_removed` (the names
+of the rules removed with the catalog). **[V]** (Appendix E). In the admin
+UI, the Sources page's **Delete** action calls this endpoint: its
+confirmation states what goes (the accounts, the catalog and the sync
+history), and a 409 names the rules and offers the way to SoD Rules.
 
 The owner is returned on both the list and detail responses, because it
 drives `source_owner` reviewer resolution: if a source has no owner **with a
@@ -796,7 +814,34 @@ commit. Figures are copied from tool output.
 The backend and frontend code at the tag is that of commit `d463dd3`; later
 commits on the release branch change documentation only.
 
-## 14. Where to read more
+## 14. Appendix E — Validation evidence (2026-12-25)
+
+Environment: the source delete was proven twice on 2026-12-25 against the
+branch that fixed it (`70f6f08`, merged as #65) — on the comparison stack
+(compose project `iag-test`, port 8091, rebuilt from `70f6f08` for the proof
+and put back on its `11d3bc3` pin afterwards) and on the local dev stack
+rebuilt from main (port 8090), both on PostgreSQL with foreign keys enforced. A CSV source and an LDAP source
+(glauth), each with a synced catalog, and SoD rules created on their catalog
+rows through the API. Logs: `row36-source-delete-host.log` (8091) and
+`row36-source-delete-8090.log` (8090) in the cubicle briefs. Figures are
+copied from tool output.
+
+| Check | Result |
+| --- | --- |
+| Delete with two active rules on the catalog (CSV) | **409**, `Source is referenced by active SoD rule(s): __row36_R1_9e05df, __row36_R2_9e05df. Deactivate or retarget the rule(s) before deleting the source.` |
+| One rule deactivated through the API, delete again | **409**, naming the one rule still active (`__row36_R2_9e05df`) |
+| Both inactive, delete | **200** `{"ok": true}`; accounts and catalog rows counted in the database before `(1, 2)` — one account, two catalog rows — and after `(0, 0)`; `rules_left=0` |
+| Audit | `source_deleted` with `accounts_deleted: 1`, `entitlements_deleted: 2`, `rules_removed: ["__row36_R1_9e05df", "__row36_R2_9e05df"]` |
+| LDAP source, active rule on its groups, delete | **409**, `… __row36_R3_9e05df …` |
+| Rule deactivated, delete | **200**; after `(0, 0)`; audit `accounts_deleted: 2`, `entitlements_deleted: 3`, `rules_removed: ["__row36_R3_9e05df"]` |
+| Same proof on both stacks | `ROW36_PROOF A=409 B=409 C=200 C_audit=True D=200 D_audit=True` on 8091 and on 8090 |
+| Suite at the fix | `449 passed` (6 regression tests: cascade, 409 guard, audit counts) |
+| UI | the Sources page's **Delete** action drives this endpoint (confirmation states what goes; a 409 names the rules and offers the way to SoD Rules); proven by the UI walkthrough, Act 16, which runs in CI |
+
+The regression tests are `backend/tests/test_source_delete.py`; the live
+scripts delete their proof sources through this API since #67.
+
+## 15. Where to read more
 
 - `README.md` — getting running
 - `REQUIREMENTS.md` — domain rules, roles, invariants (the contract)

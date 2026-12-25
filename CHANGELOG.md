@@ -95,6 +95,11 @@ All notable changes to IAG are documented here. Format follows
   keeps the comment, and a new release waits three days (`cooldown`) before it
   is bumped. The workflow that builds and pushes the release image signs in to
   the registry, so it runs with exactly the versions this pinned.
+- **The Compose images are pinned by tag + digest.** `postgres`, `nginx`, `glauth` and
+  `openldap` in `compose.yaml` name the digest their tag pointed to, so a tag that
+  moves upstream does not change the stack silently - `docker compose pull` refuses
+  until the digest is bumped. Dependabot's `docker-compose` ecosystem moves a tag and
+  its digest together: minors and patches grouped weekly, a major on its own.
 
 - **`passlib` is no longer a dependency.** It was declared in
   `backend/pyproject.toml` but never imported: passwords are hashed with

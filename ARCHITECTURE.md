@@ -43,7 +43,7 @@ Browser -> nginx (LB, no DB creds, no writes)
 | iag-db | postgres:16-alpine | source of truth | full | app data |
 | iag-migrate | iag-app image | one-shot Alembic | full | schema only |
 | iag-app-1..3 | iag-app image | API + SPA | app-role creds | app data |
-| iag-nginx | nginx:alpine | TLS/LB | none | none |
+| iag-nginx | nginx:1.31.11-alpine | TLS/LB | none | none |
 ## Module layout
 backend/app/core/     settings, security, audit chain, logging
 backend/app/models/   one file per aggregate

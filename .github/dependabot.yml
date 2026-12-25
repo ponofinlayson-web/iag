@@ -49,6 +49,27 @@ updates:
     commit-message:
       prefix: build
 
+  # compose.yaml: the images the stack runs (postgres, nginx, glauth, openldap), pinned by
+  # tag + digest. Dependabot moves both in one pull request, so a tag that moves
+  # upstream never changes the stack silently.
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: UTC
+    cooldown:
+      default-days: 3
+    groups:
+      docker-compose:
+        patterns: ["*"]
+        # an image major (postgres 16 -> 17, nginx 1.x -> 2) is a decision, not an update
+        # groups take the BARE words (minor, patch, major); only ignore:/allow: take version-update:semver-*
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: compose
+
   # frontend/package-lock.json
   - package-ecosystem: npm
     directory: "/frontend"

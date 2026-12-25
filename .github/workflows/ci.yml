@@ -181,14 +181,85 @@ jobs:
         if: always()
         run: docker compose down -v
 
+  connectors-smoke:
+    # The compose profile "connectors" (glauth, openldap) is started by no
+    # other job: ui-walkthrough runs the default stack. Until this job existed
+    # a Dependabot bump of either image was green for the wrong reason - the
+    # only proof was a hand-run on the host. The openldap 1.5 -> 2.x move
+    # (2.x ignores the LDAP_* variables this compose file sets) is why the
+    # job comes first. Non-required like ui-walkthrough, same five-green
+    # rule; the nightly counts it.
+    name: Connectors smoke (glauth + openldap, non-required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: connectors-smoke-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Start the connectors profile
+        # compose interpolates the whole file, and the app services use
+        # ${VAR:?...}: without .env it refuses even the two connector services.
+        run: |
+          python scripts/gen_env.py
+          docker compose --profile connectors up -d --no-build iag-openldap iag-glauth
+
+      - name: Both directories answer, and the seeded entries bind
+        # No host ports: the connectors are reachable only on compose's network,
+        # the way the app reaches them (ldap://iag-glauth:3893). The client is
+        # ldapsearch inside the openldap container - the image ships it, and
+        # its healthcheck uses it. Each bind is a SEEDED entry, not the admin:
+        # that proves the seed ran, not only that slapd started.
+        env:
+          OL_USER_DN: uid=lp-alice,ou=people,dc=iagldap,dc=local
+          OL_USER_PW: iag-ldap-proof-user
+          OL_BASE: dc=iagldap,dc=local
+          GL_SVC_DN: cn=svc-iag,ou=svcaccts,ou=users,dc=glauth,dc=com
+          GL_SVC_PW: iag-ldap-proof-svc
+          GL_URL: ldap://iag-glauth:3893
+          GL_BASE: dc=glauth,dc=com
+          # On pull_request, github.sha is the merge commit (refs/pull/N/merge,
+          # on no branch); the PR's head is what a handoff names.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -u
+          search() { docker compose exec -T iag-openldap ldapsearch -o nettimeout=5 -LLL -x \
+                       -H "$1" -D "$2" -w "$3" -b "$4" -s base '(objectClass=*)' dn 2>&1; }
+          openldap=waiting; glauth=waiting
+          for _ in $(seq 1 36); do
+            if [ "$openldap" = waiting ] && search ldap://localhost:389 "$OL_USER_DN" "$OL_USER_PW" "$OL_USER_DN" | grep -q "^dn: $OL_USER_DN"; then
+              openldap=ok
+            fi
+            if [ "$glauth" = waiting ] && search "$GL_URL" "$GL_SVC_DN" "$GL_SVC_PW" "$GL_BASE" | grep -q "^dn: $GL_BASE"; then
+              glauth=ok
+            fi
+            [ "$openldap" = ok ] && [ "$glauth" = ok ] && break
+            sleep 5
+          done
+          echo "openldap: $openldap (bind as $OL_USER_DN)"
+          echo "glauth:   $glauth (bind as $GL_SVC_DN, base $GL_BASE)"
+          if [ "$openldap" != ok ] || [ "$glauth" != ok ]; then
+            echo "--- openldap as seen now:"; search ldap://localhost:389 "$OL_USER_DN" "$OL_USER_PW" "$OL_USER_DN"
+            echo "--- glauth as seen now:"; search "$GL_URL" "$GL_SVC_DN" "$GL_SVC_PW" "$GL_BASE"
+            echo "--- iag-openldap logs:"; docker compose logs --tail 40 iag-openldap
+            echo "--- iag-glauth logs:"; docker compose logs --tail 40 iag-glauth
+            exit 1
+          fi
+          echo "CONNECTORS_SMOKE openldap=ok glauth=ok head=${HEAD_SHA:0:7}"
+
+      - name: Stop the profile
+        if: always()
+        run: docker compose --profile connectors down -v
+
   nightly-report:
     # Nightly only: one check-run named "nightly" on main's HEAD -
-    # github.sha IS main's head on a schedule event - green only when both
-    # jobs above succeeded. A red check on a quiet main is the signal; the
-    # workflow run itself carries the detail.
+    # github.sha IS main's head on a schedule event - green only when the
+    # three jobs above succeeded. A red check on a quiet main is the signal;
+    # the workflow run itself carries the detail.
     name: Nightly report (check-run on main)
     if: always() && github.event_name == 'schedule'
-    needs: [backend-tests, ui-walkthrough]
+    needs: [backend-tests, ui-walkthrough, connectors-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -203,19 +274,21 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           BACKEND: ${{ needs.backend-tests.result }}
           UI: ${{ needs.ui-walkthrough.result }}
+          SMOKE: ${{ needs.connectors-smoke.result }}
           PYTEST_LAST: ${{ needs.backend-tests.outputs.last }}
           PYTEST_EXIT: ${{ needs.backend-tests.outputs.exit }}
         run: |
           set -u
-          if [ "$BACKEND" = "success" ] && [ "$UI" = "success" ]; then
+          if [ "$BACKEND" = "success" ] && [ "$UI" = "success" ] && [ "$SMOKE" = "success" ]; then
             conclusion=success
           else
             conclusion=failure
           fi
-          line="BUILD_SUMMARY pytest_exit=${PYTEST_EXIT:-none} backend=${BACKEND} ui=${UI} head=${SHA:0:7}"
+          line="BUILD_SUMMARY pytest_exit=${PYTEST_EXIT:-none} backend=${BACKEND} ui=${UI} connectors=${SMOKE} head=${SHA:0:7}"
           summary="Nightly CI on ${SHA:0:7} (run ${RUN_ID}).
           backend-tests: ${BACKEND}
           ui-walkthrough: ${UI}
+          connectors-smoke: ${SMOKE}
           pytest: ${PYTEST_LAST:-did not produce a summary line}
           ${line}"
           # The check-run is created first (status completed); the summary goes in

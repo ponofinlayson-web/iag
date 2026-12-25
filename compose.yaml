@@ -156,12 +156,18 @@ services:
     #
     # osixia/openldap 2.x: the image reads OPENLDAP_BOOTSTRAP_* and ignores
     # every LDAP_* variable the 1.x image read; it listens on 3890/6360 (not
-    # 389/636) and takes the root password only as a hash. The seed is a
-    # directory of *.ldif files applied at bootstrap (bootstrap runs whenever
-    # config and data are empty - this container has no volume, so every
-    # start is a bootstrap and the seed is always applied). memberOf is
-    # configured by the image (groupOfNames / member / memberOf), which the
-    # 1.x image left for live_enforce_check.py to do by hand.
+    # 389/636) and takes the root password only as a hash. The seed goes into
+    # the image's data-LDIF "custom" directory: the bootstrap renders the
+    # image's own entries first (00-organization creates the suffix) and
+    # then every file in custom/, and slapadds the result as one file.
+    # OPENLDAP_BOOTSTRAP_LDIF_DATA_DIR must NOT be pointed elsewhere - it
+    # REPLACES that asset directory, and without 00-organization nothing
+    # creates the suffix (reproduced on the host: the admin binds, the
+    # suffix is "No such object"). Bootstrap runs whenever config and data
+    # are empty - this container has no volume, so every start is a
+    # bootstrap and the seed is always applied. memberOf is configured by
+    # the image (groupOfNames / member / memberOf), which the 1.x image left
+    # for live_enforce_check.py to do by hand.
     image: osixia/openldap:2.6.15@sha256:b804ae8b3f3e50be7315916e929ad7b21897a2f7eb3a482096967f509c61d264
     container_name: iag-openldap
     profiles: ["connectors"]
@@ -172,10 +178,14 @@ services:
       # scripts and the smoke job bind with): slappasswd -h '{SSHA}' -s ...,
       # or hashlib.sha1(password + 4-byte salt) + salt, base64.
       OPENLDAP_BOOTSTRAP_DATA_ROOT_PASSWORD_HASHED: "{SSHA}I8TJweX8Mc+IQbmj5dxxy536M6Bir2c5"
+      # Stated, not left to the image's defaults: the proof scripts assert
+      # exactly these, so compose says them.
       OPENLDAP_BOOTSTRAP_MEMBEROF: "true"
-      OPENLDAP_BOOTSTRAP_LDIF_DATA_DIR: "/seed"
+      OPENLDAP_BOOTSTRAP_MEMBEROF_GROUP_OC: "groupOfNames"
+      OPENLDAP_BOOTSTRAP_MEMBEROF_MEMBER_AD: "member"
+      OPENLDAP_BOOTSTRAP_MEMBEROF_MEMBEROF_AD: "memberOf"
     volumes:
-      - ./deploy/enforce.ldif:/seed/enforce.ldif:ro
+      - ./deploy/enforce.ldif:/container/services/openldap-bootstrap/assets/ldif/data/custom/enforce.ldif:ro
     restart: unless-stopped
     logging: *logopts
 

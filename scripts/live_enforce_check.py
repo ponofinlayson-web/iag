@@ -13,9 +13,11 @@ Legs:
  1. asserts OpenLDAP's memberOf overlay is configured for groupOfNames/
     member (the 2.x image does this at bootstrap from
     OPENLDAP_BOOTSTRAP_MEMBEROF; the 1.x image left it to this script,
-    which repointed it by hand) + member re-touch so back-links compute
-    from whatever state the directory is in — no config volume is
-    mounted, so bootstrap is idempotent, per-run.
+    which repointed it by hand) - read with slapcat, since the 2.x image
+    closes cn=config to peercred - and re-touches the seeded members,
+    which is what computes their memberOf: the seed is slapadded, and
+    slapadd bypasses the overlay. No config volume is mounted, so
+    bootstrap is idempotent, per-run.
  2. ldap remove_entitlement E2E: source -> connector -> sync (memberOf
     truth) -> psql-bind account.entitlement_id (E2E test house style;
     connector sync leaves it null by design and no API sets it) ->
@@ -141,22 +143,23 @@ except RuntimeError as e:
 # memberOf overlay must target groupOfNames/member. The 2.x image configures
 # it at bootstrap (OPENLDAP_BOOTSTRAP_MEMBEROF in compose.yaml); this asserts
 # that and stops if it is not so - a repoint by hand here would only mask a
-# compose mistake the smoke job should catch.
-overlay = docker_exec(LDAP, [
-    "ldapsearch", "-Q", "-Y", "EXTERNAL", "-H", "ldapi://", "-b",
-    "olcOverlay={0}memberof,olcDatabase={1}mdb,cn=config", "-s", "base",
-    "-LLL", "olcMemberOfGroupOC", "olcMemberOfMemberAD",
-])
-if "groupOfNames" not in overlay or "memberAD: member" not in overlay:
-    sys.exit("memberOf overlay is not groupOfNames/member at "
-             "olcOverlay={0}memberof,olcDatabase={1}mdb,cn=config - expected "
-             "OPENLDAP_BOOTSTRAP_MEMBEROF in compose.yaml to set it. Saw:\n" + overlay)
+# compose mistake the smoke job should catch. Read with slapcat, not
+# ldapsearch: the image closes cn=config to EXTERNAL/peercred (olcAccess "by
+# * none"; 1.x let it through), and slapcat needs no socket or secret.
+config = docker_exec(LDAP, ["slapcat", "-n", "0"])
+OVERLAY_DN = "olcOverlay={0}memberof,olcDatabase={1}mdb,cn=config"
+record = next((r for r in config.split("\n\n") if r.lstrip().startswith(f"dn: {OVERLAY_DN}\n")), "")
+if "olcMemberOfGroupOC: groupOfNames" not in record or "olcMemberOfMemberAD: member" not in record:
+    sys.exit("memberOf overlay is not groupOfNames/member at " + OVERLAY_DN +
+             " - expected OPENLDAP_BOOTSTRAP_MEMBEROF in compose.yaml to set it. Record:\n"
+             + (record or "(no such entry under cn=config)\n"))
 log("memberOf overlay: groupOfNames/member (configured by the image)")
 
-# re-touch the seeded members so back-links compute from any state (on 2.x
-# the overlay is configured before the seed is applied, so memberOf should
-# already be there; this makes the proof independent of bootstrap order).
-# Recover from any state: first ADD any missing expected
+# re-touch the seeded members: REQUIRED, not belt-and-braces. The seed is
+# loaded with slapadd, which bypasses the overlay's add hook, so right after
+# bootstrap the members carry no memberOf (reproduced on the host). The
+# delete+add below goes through the overlay and is what computes the
+# back-links. Recover from any state: first ADD any missing expected
 # member (an earlier interrupted run can leave the group drained),
 # then interleaved delete+add per member - groupOfNames requires at
 # least one member, so never touch below that.

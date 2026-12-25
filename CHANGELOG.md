@@ -39,15 +39,19 @@ All notable changes to IAG are documented here. Format follows
   `LDAP_*` variables 1.x read, listens on 3890/6360 instead of 389/636, and
   takes the root password only as a hash. `compose.yaml` sets the bootstrap
   variables, the same `{SSHA}` of the same throwaway proof password, enables
-  the memberOf overlay through the image (`groupOfNames`/`member`/`memberOf`),
-  and feeds `deploy/enforce.ldif` to the 2.x seed directory; the image is
-  pinned by tag and digest like the others. `scripts/live_enforce_check.py`
-  binds on 3890 and now *asserts* the overlay instead of repointing it by
-  hand; the `connectors-smoke` job keeps the same seeded-entry bind on the new
-  port, so the move has a referee. **No data migration**: the profile mounts no
-  volume - the container is throwaway and the seed is applied at every start -
-  so there is nothing to carry from the 1.x layout. Dependabot's ignore of
-  openldap majors stays, for the next one.
+  the memberOf overlay through the image (`groupOfNames`/`member`/`memberOf`,
+  stated explicitly), and mounts `deploy/enforce.ldif` into the image's
+  data-LDIF `custom/` directory, where the bootstrap renders it after the
+  entry that creates the suffix. `scripts/live_enforce_check.py` binds on
+  3890, reads the overlay config with `slapcat` (the 2.x image closes
+  `cn=config` to peercred), asserts it instead of repointing it by hand, and
+  keeps the member re-touch - which is what computes the seeded members'
+  `memberOf`, because the seed is loaded with `slapadd` and `slapadd`
+  bypasses the overlay. The `connectors-smoke` job keeps the same
+  seeded-entry bind on the new port, so the move has a referee. **No data
+  migration**: the profile mounts no volume - the container is throwaway and
+  the seed is applied at every start - so there is nothing to carry from the
+  1.x layout. Dependabot's ignore of openldap majors stays, for the next one.
 
 - **SCIM responses carry `application/scim+json`.** Every `/api/scim/v2/*`
   response - resources and the 400/401/404/409/503 error envelopes alike - now

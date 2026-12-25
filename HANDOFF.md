@@ -1595,6 +1595,11 @@ too or nginx load-balances stale code into your proof. API DELETE
 (DELETE FROM accounts/sync_runs/entitlements WHERE data_source_id ...)
 then the source row.
 
+- Superseded 2026-12-25: the above no longer holds. #65 made the delete
+  cascade (accounts, catalog, sync runs go with the source; a 409 names
+  the active SoD rules on the catalog and must be cleared first); since
+  #67 the live scripts delete through the API, not psql.
+
 ### 2026-08-20 (session 4): Feature 2 Phase B shipped
 
 - pytest **37/37** (10 new worker tests). Commit `cfbb92b`.

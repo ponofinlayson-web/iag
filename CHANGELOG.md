@@ -92,6 +92,15 @@ All notable changes to IAG are documented here. Format follows
   warnings drop from 4 to 3. The runtime stays on `httpx` (`connectors.py`), and
   the two mock-transport tests keep their `httpx.Request`/`Response` types for
   exactly that reason. `tests/test_testclient_httpx2.py` pins all three facts.
+- **Nightly CI.** `ci.yml` runs `backend-tests` and `ui-walkthrough` on a
+  schedule (`17 3 * * *`, main's HEAD) between releases, so drift - a dependency,
+  a flaky test, a browser - surfaces while main is quiet instead of on the next
+  PR. The run ends in one check-run named `nightly` on that commit, green only
+  when both jobs succeeded (job `nightly-report`, `checks: write` scoped to it);
+  the workflow run keeps the detail, the pytest step now records its own count
+  line and exit code for the report. `frontend-build` is skipped on the
+  schedule - the walkthrough's image build compiles the frontend on the same
+  commit. Pull requests and pushes are unchanged.
 
 - **Release images come from CI.** A tag `vX.Y.Z` runs the `Release image`
   workflow (`.github/workflows/release-image.yml`): it refuses a tag that

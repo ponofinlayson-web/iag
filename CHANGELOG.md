@@ -32,6 +32,22 @@ All notable changes to IAG are documented here. Format follows
 
 ### Changed
 
+- **The Sources page can delete a source.** `api.sources.remove` existed with
+  no caller, although REQUIREMENTS 3.3 says deleting a source deletes its
+  accounts - and the API has done it correctly since #65 (cascade, a 409 that
+  names the active SoD rules). A Delete action in the row opens the house
+  confirm dialog: what goes (accounts from the list, the catalog fetched once
+  on open - `total`, so a large catalog is not under-counted - and the sync
+  history), Cancel focused, no typed-name gate (the Identities convention;
+  the audit records the counts). On the 409 the server's detail is shown
+  verbatim and a "Go to SoD Rules" button routes to `/sod`; deactivating a
+  rule is a policy act and stays there. The walkthrough gains Act 16 (seed a
+  source and a rule through the API, counts and Cancel focus, 409 with the
+  rule named, the button lands on `/sod`, deactivate, delete, row gone), and
+  `tests/test_source_delete_ui_contract.py` replays that request sequence in
+  the suite on every run. Bundle: js 364.58 -> 366.04 kB, gzip 105.43 ->
+  105.79 kB, css unchanged.
+
 - **`iag-openldap` moves to osixia/openldap 2.6.15** (compose profile
   `connectors`; the optional writable directory for enforcement proofs - the
   default stack does not run it). The 2.x image is a different contract, so

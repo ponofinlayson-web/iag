@@ -269,9 +269,9 @@ class PlanAgainstFake(unittest.TestCase):
 
 
 class ManagedDataset(unittest.TestCase):
-    """Only a dataset whose description carries the marker receives writes. Found in the branch
-    review (2026-12-25): `--dataset iag-knowledge --prune` would have deleted the owner's 17
-    hand-written iag-* documents - the namespace check protects nothing inside such a dataset."""
+    """Only a dataset whose description carries the marker receives writes. The name check alone
+    protects nothing inside a dataset someone else filled: a hand-kept dataset whose documents
+    happen to be named iag-* would be replaced or pruned like our own."""
 
     def setUp(self):
         self.fake = FakeClient()

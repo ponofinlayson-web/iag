@@ -4,11 +4,21 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Nightly: the same two jobs on main's HEAD between releases, so
+  # drift - a dependency, a flaky test, a browser - is caught while main is quiet.
+  # The result lands as a check-run on the commit (job nightly-report).
+  schedule:
+    - cron: "17 3 * * *"
 
 jobs:
   backend-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # The pytest step's exit code and count line, re-exported as JOB outputs so the
+    # nightly report can read them through `needs` (a step's outputs are not a job's).
+    outputs:
+      exit: ${{ steps.pytest.outputs.exit }}
+      last: ${{ steps.pytest.outputs.last }}
     defaults:
       run:
         working-directory: backend
@@ -31,12 +41,26 @@ jobs:
           uv sync --frozen
 
       - name: Run test suite
+        id: pytest
         env:
           IAG_ENV: test
           IAG_SECRET_KEY: ci-secret-key-0123456789abcdef0123456789abcdef
         # No -x: the full count is the evidence quoted from a green run, and
-        # one failure should not hide the rest of the suite.
-        run: uv run pytest tests/ -q
+        # one failure should not hide the rest of the suite. Teed so pytest's
+        # own last line and exit code survive a red suite for the nightly report.
+        # +e / -e around the pipeline: correct whether or not the step's shell
+        # has pipefail (with it, a red pipeline would abort before rc= is set).
+        run: |
+          set +e
+          uv run pytest tests/ -q 2>&1 | tee /tmp/pytest.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "exit=$rc" >> "$GITHUB_OUTPUT"
+          # pytest -q's own count line ("441 passed, 3 warnings in 4.35s"); the last
+          # non-empty line is the fallback when no count line was printed.
+          last=$(grep -E '^[0-9]+ (passed|failed|error)' /tmp/pytest.log | tail -1)
+          echo "last=${last:-$(grep -v '^\s*$' /tmp/pytest.log | tail -1)}" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
       - name: Repo tests for scripts/docs-forge
         # proof.py's tests are stdlib-only: no uv, no backend venv, no stack.
@@ -52,6 +76,9 @@ jobs:
           fi
 
   frontend-build:
+    # Not part of the nightly (that run is the two jobs below): the
+    # walkthrough's image build compiles the frontend on the same commit anyway.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -70,15 +97,17 @@ jobs:
           npm run build
 
   ui-walkthrough:
-    # Non-required until it has been green five runs in a row (TASKS #4):
+    # Non-required until it has been green five runs in a row:
     # a browser job on a fresh compose stack must not block pull requests.
     name: UI walkthrough (Playwright, non-required)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     # One run per ref at a time: a new push cancels the superseded run instead
-    # of racing two browser jobs (review 015, W3).
+    # of racing two browser jobs (review 015, W3). The nightly gets its own
+    # group: on a schedule github.ref is main's, and a shared group would let
+    # the cron cancel a just-pushed run (or be cancelled by it).
     concurrency:
-      group: ui-walkthrough-${{ github.ref }}
+      group: ui-walkthrough-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -100,7 +129,7 @@ jobs:
 
       - name: Wait for the API
         run: |
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if curl -fsS http://localhost:8090/api/health; then echo; exit 0; fi
             sleep 5
           done
@@ -122,3 +151,52 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose down -v
+
+  nightly-report:
+    # Nightly only: one check-run named "nightly" on main's HEAD -
+    # github.sha IS main's head on a schedule event - green only when both
+    # jobs above succeeded. A red check on a quiet main is the signal; the
+    # workflow run itself carries the detail.
+    name: Nightly report (check-run on main)
+    if: always() && github.event_name == 'schedule'
+    needs: [backend-tests, ui-walkthrough]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - name: Create the check-run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          BACKEND: ${{ needs.backend-tests.result }}
+          UI: ${{ needs.ui-walkthrough.result }}
+          PYTEST_LAST: ${{ needs.backend-tests.outputs.last }}
+          PYTEST_EXIT: ${{ needs.backend-tests.outputs.exit }}
+        run: |
+          set -u
+          if [ "$BACKEND" = "success" ] && [ "$UI" = "success" ]; then
+            conclusion=success
+          else
+            conclusion=failure
+          fi
+          line="BUILD_SUMMARY pytest_exit=${PYTEST_EXIT:-none} backend=${BACKEND} ui=${UI} head=${SHA:0:7}"
+          summary="Nightly CI on ${SHA:0:7} (run ${RUN_ID}).
+          backend-tests: ${BACKEND}
+          ui-walkthrough: ${UI}
+          pytest: ${PYTEST_LAST:-did not produce a summary line}
+          ${line}"
+          # The check-run is created first (status completed); the summary goes in
+          # the output object. jq builds the JSON so quotes in the lines cannot
+          # break the payload.
+          payload=$(jq -n --arg name "nightly" --arg sha "$SHA" \
+            --arg title "Nightly CI" --arg text "$summary" --arg conclusion "$conclusion" \
+            '{name: $name, head_sha: $sha, status: "completed", conclusion: $conclusion,
+              output: {title: $title, summary: $text}}')
+          echo "$payload" > /tmp/nightly-check.json
+          gh api -X POST "repos/${REPO}/check-runs" --input /tmp/nightly-check.json
+          echo "$line"
+          [ "$conclusion" = "success" ]

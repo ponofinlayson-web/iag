@@ -19,6 +19,17 @@ All notable changes to IAG are documented here. Format follows
   The Release image workflow's `verify` job checks that one file instead of
   counting two literals in `main.py`; the release checklist names it.
 
+- **CI starts the connectors profile.** A new `connectors-smoke` job runs
+  glauth and openldap (compose profile `connectors`) and proves each directory
+  answers and a *seeded* entry binds: `uid=lp-alice` on openldap (so the seed
+  ran, not only slapd), `svc-iag` on glauth - by `ldapsearch` from inside the
+  openldap container, the way the app reaches them (no host ports). Until now
+  no job started the profile, so a Dependabot bump of either image was green
+  for the wrong reason; that is also the precondition for moving openldap to
+  2.x, which ignores the `LDAP_*` variables the compose file sets. Non-required
+  like the UI walkthrough; the nightly's check-run counts it, and its
+  `BUILD_SUMMARY` line gains `connectors=<result>`.
+
 ### Changed
 
 - **SCIM responses carry `application/scim+json`.** Every `/api/scim/v2/*`

@@ -18,6 +18,7 @@ from app.core.settings import Settings
 from app.core.sync_worker import enqueue_manual
 from app.models.entitlement import Entitlement
 from app.models.identity import Identity, utcnow
+from app.models.sod import SodRule
 from app.models.source import Account, DataSource, SourceType
 from app.models.sync import SyncRun
 from app.routers.deps import AnyUser, CertAdminUser, DbSession, get_settings
@@ -268,10 +269,40 @@ async def delete_source(source_id: int, db: DbSession, user: CertAdminUser):
     if s is None:
         raise HTTPException(404, "Source not found")
     name = s.name
+
+    # An ACTIVE SoD rule that points at this catalog blocks the delete: the
+    # rule's FKs are ON DELETE CASCADE, so going ahead would silently remove
+    # it (or leave it evaluating to nothing). Count and name what goes first -
+    # the DB-level cascades are invisible to the ORM afterwards.
+    catalog_ids = select(Entitlement.id).where(Entitlement.data_source_id == source_id)
+    rules = (await db.execute(
+        select(SodRule).where(SodRule.is_active.is_(True))
+        .where((SodRule.entitlement_a_id.in_(catalog_ids))
+               | (SodRule.entitlement_b_id.in_(catalog_ids)))
+        .order_by(SodRule.name))).scalars().all()
+    if rules:
+        names = ", ".join(r.name for r in rules)
+        raise HTTPException(
+            409, f"Source is referenced by active SoD rule(s): {names}. "
+                 "Deactivate or retarget the rule(s) before deleting the source.")
+    inactive = (await db.execute(
+        select(SodRule.name).where(SodRule.is_active.is_(False))
+        .where((SodRule.entitlement_a_id.in_(catalog_ids))
+               | (SodRule.entitlement_b_id.in_(catalog_ids)))
+        .order_by(SodRule.name))).scalars().all()
+    n_accounts = (await db.execute(
+        select(func.count()).select_from(Account)
+        .where(Account.data_source_id == source_id))).scalar_one()
+    n_entitlements = (await db.execute(
+        select(func.count()).select_from(Entitlement)
+        .where(Entitlement.data_source_id == source_id))).scalar_one()
+
     await db.delete(s)
     await append_audit(db, actor_id=user.id, actor_username=user.identity.username or "",
                        action="source_deleted", entity_type="data_source", entity_id=source_id,
-                       details={"name": name})
+                       details={"name": name, "accounts_deleted": n_accounts,
+                                "entitlements_deleted": n_entitlements,
+                                "rules_removed": list(inactive)})
     await db.commit()
     return {"ok": True}
 @router.get("/{source_id}/accounts")

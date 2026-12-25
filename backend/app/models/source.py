@@ -40,7 +40,15 @@ class DataSource(Base):
     next_sync_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     accounts = relationship("Account", back_populates="data_source", cascade="all, delete-orphan")
-    entitlements = relationship("Entitlement", back_populates="data_source")
+    # delete-orphan: a loaded collection must cascade too (passive_deletes alone
+    # nulls the FK of loaded children -> NOT NULL on data_source_id, the 500 this
+    # fixes). passive_deletes: an unloaded one is left to the DB's ON DELETE
+    # CASCADE, which also removes sod_rules pointing at the catalog (named in
+    # the audit by delete_source, since the ORM never sees that).
+    entitlements = relationship(
+        "Entitlement", back_populates="data_source",
+        cascade="all, delete-orphan", passive_deletes=True,
+    )
 class Account(Base):
     __tablename__ = "accounts"
     __table_args__ = (

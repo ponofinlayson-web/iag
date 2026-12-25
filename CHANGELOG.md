@@ -21,7 +21,7 @@ All notable changes to IAG are documented here. Format follows
 
 - **CI starts the connectors profile.** A new `connectors-smoke` job runs
   glauth and openldap (compose profile `connectors`) and proves each directory
-  answers and a *seeded* entry binds: `uid=lp-alice` on openldap (so the seed
+  answers and a _seeded_ entry binds: `uid=lp-alice` on openldap (so the seed
   ran, not only slapd), `svc-iag` on glauth - by `ldapsearch` from inside the
   openldap container, the way the app reaches them (no host ports). Until now
   no job started the profile, so a Dependabot bump of either image was green
@@ -130,7 +130,7 @@ All notable changes to IAG are documented here. Format follows
   change (self-service) signs out the caller and every other device; an
   admin reset signs out the target. Mechanism: the existing
   `session_version` bump (`core/deactivation.py`) that deactivation already
-  used — no second writer, no server-side store. A *failed* change does not
+  used — no second writer, no server-side store. A _failed_ change does not
   bump (it counts toward lockout as before). The UI already promised it
   (Layout.tsx: "Changing your password signs you out"); tests in
   `test_session_revocation.py`. Existing tests that changed a password and
@@ -141,7 +141,7 @@ All notable changes to IAG are documented here. Format follows
 - **The live-proof scripts delete their sources through the API.**
   `live_ldap_check.py` and `live_enforce_check.py` cleaned up a previous
   run's proof sources with psql - the workaround from when `DELETE
-  /api/sources/{id}` answered 500 instead of cascading. The API cascades
+/api/sources/{id}` answered 500 instead of cascading. The API cascades
   now (accounts, catalog, sync runs), so the scripts use it: a `409` names
   the active SoD rules on the source's catalog, and the scripts deactivate
   those rules and retry once. psql remains only for what the API has no
@@ -220,7 +220,7 @@ All notable changes to IAG are documented here. Format follows
   fails unless `/api/health` answers the tag's version.
   `compose.release.yaml` runs the published image in place of the local
   build (`IAG_IMAGE_TAG=X.Y.Z docker compose -f compose.yaml -f
-  compose.release.yaml up -d`); `workflow_dispatch` is a dry run - build and
+compose.release.yaml up -d`); `workflow_dispatch` is a dry run - build and
   proof, no push. Publishing stays a deliberate act: the owner pushes the
   tag.
 
@@ -287,9 +287,9 @@ All notable changes to IAG are documented here. Format follows
   which also records the counts of accounts and catalog rows that went.
   The relationship is `cascade="all, delete-orphan", passive_deletes=True`
   - not `passive_deletes` alone, which still nulls the FK of a collection
-  that was loaded in the session (a test loads it, and fails with the
-  original 500 if anyone simplifies it back). No UI change: the admin UI
-  has no delete-source action.
+    that was loaded in the session (a test loads it, and fails with the
+    original 500 if anyone simplifies it back). No UI change: the admin UI
+    has no delete-source action.
 
 - **A deleted entitlement's catalog id is never handed out again.** Both
   sites that create an entitlement - the CSV/connector sync and the
@@ -316,13 +316,13 @@ All notable changes to IAG are documented here. Format follows
   `PATCH /api/scim/v2/Users`. The constraint is now caught, the session rolled
   back (the losing request writes no identity and no audit row), and the
   pre-check re-run to name the attribute: `409 {"detail": "userName already
-  exists"}` in the standard SCIM error envelope, with a generic 409 as the
+exists"}` in the standard SCIM error envelope, with a generic 409 as the
   fallback. The pre-check also reads columns instead of entities, which is
   what lets it run against a session that was just rolled back.
 - **A campaign deadline with a timezone no longer answers 500.** `POST` and
   `PUT /api/campaigns` with an aware `deadline` (`2027-03-31T00:00:00Z` or an
   offset) failed on PostgreSQL (`can't subtract offset-naive and
-  offset-aware datetimes`: the column is TIMESTAMP WITHOUT TIME ZONE) and,
+offset-aware datetimes`: the column is TIMESTAMP WITHOUT TIME ZONE) and,
   on SQLite, stored the offset unconverted. An aware value is now converted
   to UTC and stored naive, the same way `expires_at` of an API key is; a
   naive value is taken as already UTC, and an unparsable one is still 422.
@@ -439,8 +439,8 @@ guide's release appendix and in `HANDOFF.md`.
 - **Identities and Users screens:** the manager guard never fired (a stale
   closure reset the typed text on select); errors raised inside the Users
   tab's dialogs rendered behind them (now inside the dialog, cleared on
-  Cancel); the Status select offered *Inactive* for your own identity; the
-  delete dialog focused *Delete* (now *Cancel*); the Edit form joined the
+  Cancel); the Status select offered _Inactive_ for your own identity; the
+  delete dialog focused _Delete_ (now _Cancel_); the Edit form joined the
   manager client-side, which could not resolve a manager past the first
   page (responses now carry `manager_employee_id`).
 - **CSV snapshot upload returned HTTP 500 on any realistic directory extract.**
@@ -514,12 +514,12 @@ guide's release appendix and in `HANDOFF.md`.
 - **`manager_employee_id` on every identity response** (resolved
   server-side), so a client round-trips a `PUT` without joining the manager.
 - **E-mail shape validation** for hand-entered identities (`POST`/`PUT
-  /api/identities`, `POST /api/users` with `identity`): 400 for anything not
+/api/identities`, `POST /api/users` with `identity`): 400 for anything not
   shaped like `local@domain.tld`. Imports (CSV, SCIM) are not policed.
 - **Local identity management** (REQUIREMENTS 4, "Identities: create, edit,
   delete"): the Identities tab has `Add identity`, `Edit` (manager by
   typeahead, pre-selected on edit), `Deactivate` / `Reactivate`, and `Delete`
-  behind a confirmation that offers *Deactivate instead* on 409. Created
+  behind a confirmation that offers _Deactivate instead_ on 409. Created
   people carry the provenance flag `source = manual`; sync- and CSV-born
   people are listed alongside them (Source column). `system_admin` and
   `certification_admin` may write; others read. The buttons mirror the
@@ -528,7 +528,7 @@ guide's release appendix and in `HANDOFF.md`.
   carries exactly one of `identity_id` (existing person) or `identity` (a new
   manual identity); a duplicate employee ID, username or e-mail rolls the
   whole request back (409, nothing written). The Users tab's `Add user`
-  gains a *New person* mode for someone who is in no feed yet (employee ID
+  gains a _New person_ mode for someone who is in no feed yet (employee ID
   and login name required); the existing-identity picker marks people who
   already have a login.
 - **`include_inactive=true` on `GET /api/identities`** - see Fixed; typeaheads
@@ -594,7 +594,7 @@ guide's release appendix and in `HANDOFF.md`.
   version. Its validation header and the new Appendix C cover the
   2026-12-23 session, and the Identities / Users / Sources / Entitlements
   screenshots are re-captured from the current build (`docs-forge capture
-  --only`). README lists identity
+--only`). README lists identity
   and user administration and no longer calls the public site "current" by
   definition (it is the published copy and can lag); CONTRIBUTING and AGENTS
   point at the guide for the test count instead of carrying their own
@@ -626,7 +626,7 @@ guide's release appendix and in `HANDOFF.md`.
   filter last).
 - Admin guide §4.2 and §4.10 (2026-12-23): local identity management (add /
   edit / deactivate / delete, Source: manual, what deactivation does to
-  logins) and the Users tab's *New person* mode; test count 337 → 347.
+  logins) and the Users tab's _New person_ mode; test count 337 → 347.
 
 ## [0.3.1] - 2026-08-29
 
@@ -653,6 +653,7 @@ hierarchy (identity + state, not decoration).
 ### Added
 
 **User management (backend, system_admin)**
+
 - `GET /api/users` - list with role, status, lock state, `last_login`
   from the most recent login audit row, and failure counts.
 - `POST /api/users` - create a login account on an existing identity
@@ -673,6 +674,7 @@ hierarchy (identity + state, not decoration).
   `user_status_changed`, `user_unlocked`, `user_password_reset`).
 
 **Users view**
+
 - DataTable over the user list: role/status badges, must-change and
   failure columns, last login, per-row actions (role, unlock when
   locked, deactivate/reactivate, reset password) with self-guards
@@ -683,6 +685,7 @@ hierarchy (identity + state, not decoration).
   modal; never logged, never re-fetchable.
 
 **Theme system**
+
 - Light/dark themes via `data-theme` on `:root` with a pre-paint
   inline script in `index.html`: explicit choice (localStorage) wins;
   first visit follows the OS `prefers-color-scheme`; dark default.
@@ -692,6 +695,7 @@ hierarchy (identity + state, not decoration).
   token-derived (`color-mix`) so both themes stay in palette.
 
 **Accent dispersion + stat semantics**
+
 - Accent carries identity and state only: nav active link, card title
   bar, sorted-column indicator, active filter chips, admin/role
   badges. Buttons stay jade-filled; a `ghost` variant added for
@@ -703,6 +707,7 @@ hierarchy (identity + state, not decoration).
   (system_admin) tones.
 
 ### Changed
+
 - `scripts/contrast_check.py` now validates the light palette with the
   same bar as dark (AA text, AAA text/muted on panels, badge-on-tint
   AA) and exits nonzero on failure. Light palette tuned to pass:
@@ -720,6 +725,7 @@ theme retune. Backend additions: SoD manual evaluation.
 ### Added
 
 **Shared UI primitives**
+
 - `Modal` component (Esc/backdrop close, focus trap with restore, wide
   variant) replacing all hand-rolled overlays (API key reveal, SCIM token
   reveal, review revocation).
@@ -732,14 +738,17 @@ theme retune. Backend additions: SoD manual evaluation.
   to localStorage.
 
 **Sources**
+
 - Create-source modal with owner `Typeahead` over real identities
   (`GET /api/identities?q=`); unmatched owner text blocks submit with an
   inline error instead of silently passing an unknown ID to the API.
 
 **Campaigns**
+
 - Create-campaign modal (name, mode, description, deadline).
 
 **SoD**
+
 - Manual rule evaluation: `POST /api/sod/rules/{id}/run` evaluates a rule
   live across all identities, persists a `sod_evaluations` row with
   violations as JSON evidence (hash-chained audit entry, same discipline
@@ -750,12 +759,14 @@ theme retune. Backend additions: SoD manual evaluation.
   pair, severity).
 
 **Identities**
+
 - Converted to `DataTable` (filters, sort, search chips) with active
   status and source columns; CSV export retained.
 
 ### Changed
 
 **Theme**
+
 - Accent retuned steel blue → jade (`--accent: #2fa87c` for text/links,
   new `--accent-strong: #17805c` fill ramp for buttons), all pairs
   WCAG-AA-validated against panel surfaces (white-on-fill 4.9, accent
@@ -775,6 +786,7 @@ feature-complete against [REQUIREMENTS.md](REQUIREMENTS.md).
 ### Added
 
 **Core governance**
+
 - Identity model with canonical employee_id key, manager hierarchy
   (cycle-rejected), and role-based access: system_admin,
   certification_admin, reviewer, auditor, report_viewer.
@@ -794,6 +806,7 @@ feature-complete against [REQUIREMENTS.md](REQUIREMENTS.md).
 - Session auth with lockout, plus API keys for programmatic access.
 
 **Live connectors (feature 2)**
+
 - LDAP/AD, Microsoft Entra ID, SQL, and CSV-on-URL adapters with a
   fork-A sync worker (SKIP LOCKED claim, delivery outside transaction,
   stuck-run reclaim); upsert-only semantics — missing rows counted,
@@ -802,6 +815,7 @@ feature-complete against [REQUIREMENTS.md](REQUIREMENTS.md).
   credentials (secret stored write-only, non-secret config echoed back).
 
 **Remediation & enforcement (features 3 + 6)**
+
 - Decision-triggered remediation rules (AND filters, regex entitlement
   match, catch-all), high-privilege approval gate, action queue with
   retry/requeue/dead-letter and full snapshots.
@@ -813,11 +827,13 @@ feature-complete against [REQUIREMENTS.md](REQUIREMENTS.md).
   management UI (create/activate/deactivate into a SCIM target).
 
 **Risk, reports, SIEM (feature 5)**
+
 - Seven-signal risk engine (unreviewed-access age, privilege weighting,
   orphans, more), risk router, per-identity and campaign reports.
 - SIEM pull-only feed serving audit entries as paginated JSONL.
 
 **Email (feature 1)**
+
 - Review reminder queue per reviewer with due dates, adaptive SMTP
   delivery (STARTTLS when offered, AUTH when offered, loud plaintext
   fallback), retry → dead-letter, cancellation-aware claims.
@@ -825,11 +841,13 @@ feature-complete against [REQUIREMENTS.md](REQUIREMENTS.md).
   a 400 at campaign start, never a silently dead email).
 
 **UI polish from live browser testing (T3)**
+
 - Connector config prefill from echoed storage; in-app revoke-comment
   modal; campaign scope editor (sources, departments, privileged-only,
   unlinked-only); remediation rule source filter.
 
 **Operations**
+
 - Docker Compose stack: nginx LB → 3 stateless FastAPI replicas →
   PostgreSQL 16, one-shot Alembic migrate container as the only schema
   authority, least-privilege DB roles, baked SPA bundle.

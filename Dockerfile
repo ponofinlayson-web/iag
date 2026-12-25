@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 # Multi-stage: node builds the SPA, python runtime serves API + static.
-# Every image is pinned by tag (the base images also by digest) and moves only through a
+# Every image is pinned by tag + digest and moves only through a
 # reviewed pull request - Dependabot proposes the bumps (.github/dependabot.yml, docker).
 # Keep the uv tag equal to `version` of astral-sh/setup-uv in .github/workflows/ci.yml.
-FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS frontend
 WORKDIR /build

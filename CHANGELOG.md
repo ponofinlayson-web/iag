@@ -86,6 +86,17 @@ All notable changes to IAG are documented here. Format follows
 
 ### Documentation
 
+- **A troubleshooting page for user-facing errors.** `docs/TROUBLESHOOTING.md`
+  has one section per symptom - deleting or retyping a source, the connector
+  key, a sync run that skips the bind account, SCIM's 409/400/401, the 422
+  body, the people and login guards, lockout, forced and changed passwords,
+  the SoD scope - each with the message verbatim from the code, the cause,
+  numbered fix steps and its source. Guide section 9 links to it and keeps
+  the operator symptoms. It is written for retrieval as much as for reading:
+  `scripts/docs-forge/ragflow_sync.py` syncs the repo's docs into a RAGFlow
+  dataset for the support bot (idempotent by name and sha256, stdlib only,
+  tested in the docs-forge unittest step).
+
 - **The guide documents deleting a source.** #65 made `DELETE
 /api/sources/{id}` cascade (accounts, catalog and sync runs go with the
   source; a 409 names the active SoD rules on the catalog), but the admin

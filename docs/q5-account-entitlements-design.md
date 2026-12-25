@@ -128,18 +128,29 @@ Decisions and their reasons:
   previous rows" without touching the connector's. Without the column, the
   upload would have to replace *all* links, and a connector sync that runs
   after an upload would resurrect entitlements the file had retired.
-- **`last_seen_at`.** The catalog's `last_seen_at` is per entitlement, not per
-  link; a link goes stale independently (a user removed from one group but not
-  another). Sync counts stale links, never deletes them - the same rule the
-  worker applies to accounts ("missing from the snapshot are counted, never
-  deleted", `sync_worker.py:150`).
+- **`last_seen_at`, and what "stale" means.** The catalog's `last_seen_at` is
+  per entitlement, not per link; a link goes stale independently (a user
+  removed from one group but not another). Rule: **a link is never deleted;
+  a snapshot that no longer states it leaves it in place with an older
+  `last_seen_at`, and that is what "stale" is** - `last_seen_at` older than
+  the latest snapshot of the path that owns it (`source.last_sync_at` for a
+  connector, the upload's timestamp for the CSV; `sync_worker.py` and the
+  upload both stamp `now` on every row they state). This is the house rule
+  the worker already applies to accounts ("missing from the snapshot are
+  counted, never deleted", `sync_worker.py:150`), and it keeps the audit
+  trail: a removed group is still a row with the date it was last seen. The
+  cost: **every reader must filter stale links out, or a removed group keeps
+  flagging forever.** So the filter lives in exactly one place - the shared
+  helper of section 4 - and no reader queries `account_entitlements`
+  directly.
 - **`Account.entitlement_id` stays** for now. Section 3 says for how long and
   why; it is the thing every reader still uses.
 
-SQLite note: composite FKs with `ON DELETE CASCADE` need `PRAGMA
-foreign_keys=ON`, which the test DB already sets (`create_all`-built test DBs
-are the house pattern, `remediation_trigger.py:34` mentions them) - verify in
-the migration's own test, do not assume.
+SQLite note: the two foreign keys are single-column (one per PK column)
+under a composite primary key, each with `ON DELETE CASCADE`; SQLite enforces
+FK actions only with `PRAGMA foreign_keys=ON`, which the test DB already sets
+(`create_all`-built test DBs are the house pattern, `remediation_trigger.py:34`
+mentions them) - verify in the migration's own test, do not assume.
 
 ## 3. Migration 0013
 
@@ -176,64 +187,77 @@ work: links written after the migration.
 
 ## 4. Readers and writers, in two stages
 
-The change is large enough that it should land in two stages. Stage A needs
-no decision from the owner; stage B is the one REQUIREMENTS 3.3 is about.
+The change is large enough that it should land in two stages. Both need the
+owner: stage A changes what the risk engine evaluates, stage B changes what
+the CSV upload stores. Section 5 puts both to the owner in one paragraph.
 
 ### Stage A - connector sync writes links; SoD reads the junction (additive)
 
 - `sync_worker._apply_snapshot`: after `by_value` and the account upsert,
   write `(acc.id, ent.id, 'connector', now)` for every `rec.entitlements`
   value (the catalog rows `_ent_for` already resolved - it keeps them in
-  `ent_cache`; either read them from there or make the helper return the row),
-  delete the account's stale `'connector'` rows that are absent from the
-  snapshot, and leave `'csv'` rows alone. Count `links_created` / `links_stale`
-  next to the existing counts. `Account.entitlement_id` stays untouched -
-  still NULL for connector accounts, still CSV's.
-- The two SoD queries read the junction instead: `select(Account.identity_id,
-  AE.entitlement_id).join(AE, AE.account_id == Account.id)`. UNION the legacy
-  column for as long as it exists (`SELECT account_id, entitlement_id FROM
-  account_entitlements UNION SELECT id, entitlement_id FROM accounts WHERE
-  entitlement_id IS NOT NULL`), so CSV-sourced accounts keep being seen
-  whether or not the backfill ran. The campaigns report, the remediation
-  trigger and the CSV export take the same union through one helper - not
-  five copies of the join.
+  `ent_cache`; either read them from there or make the helper return the
+  row), bumping `last_seen_at = now` on links that already exist. A
+  `'connector'` link the snapshot no longer states is **left in place with
+  its older `last_seen_at` - that is a stale link** (section 2); count it
+  as `links_stale`, delete nothing. `'csv'` rows are never touched. Count
+  `links_created` / `links_stale` next to the existing counts.
+  `Account.entitlement_id` stays untouched - still NULL for connector
+  accounts, still CSV's.
+- One helper, `held_entitlements(db, account_ids) -> dict[account_id,
+  set[entitlement_id]]`, is the only reader of links. It returns, per
+  account, the **non-stale** links - `last_seen_at` not older than the
+  owning path's latest snapshot - UNION the legacy column (`SELECT id,
+  entitlement_id FROM accounts WHERE entitlement_id IS NOT NULL`) for as
+  long as that column exists, so CSV-sourced accounts keep being seen
+  whether or not the backfill ran. The two SoD queries, the campaigns
+  report, the remediation trigger and the CSV export all call it - not
+  five copies of the join, and none of them can forget the stale filter.
 - Tests: a connector-sourced identity with both halves of an active SoD rule
   is a violation (it is not today); a CSV-sourced one still is; an account
-  with no links is not; a stale link is counted and kept.
-- Why first: nothing existing can break. Connector accounts have no legacy
-  value to lose, the CSV path is untouched, and the SoD fix is the thing the
-  owner would want even if the CSV shape never changed. It is also the proof
-  the table design is right, on the half of the system that already has the
-  many-shape.
+  with no links is not; a stale link is counted, kept, and **not** seen by
+  the helper.
+- Why first: the schema change is additive (connector accounts have no legacy
+  value to lose, the CSV path is untouched, CSV accounts stay visible through
+  the helper's union) - but it is **not** free of consequence, and that is
+  why the owner is asked before it, not after: stage A switches SoD
+  evaluation ON for every connector-sourced account, so campaign previews
+  start flagging rows they did not flag yesterday. That is the correct
+  result - those rows hold the entitlements today and the engine cannot see
+  them - and it is a change in what the risk engine reports, which is the
+  owner's to approve. It is also the proof the table design is right, on the
+  half of the system that already has the many-shape.
 - REQUIREMENTS 3.3 today: "One account carries one entitlement reference."
-  Stage A keeps that literally true for the column and adds a table the
-  sentence does not mention. I read that as *not* needing an amendment to
-  ship, but it is the owner's sentence: if goose or the owner reads "one
-  entitlement reference" as the whole rule, stage A waits with B. The ask in
-  section 5 puts the question in one line.
+  An account with five links carries five references whatever the legacy
+  column says, so stage A does not hide behind the column's wording; the
+  amendment in section 5 is written to cover both stages, and is ratified
+  before stage A ships.
 
-### Stage B - CSV upload writes links (REQUIREMENTS 3.3 amended)
+### Stage B - CSV upload writes links
 
 - `sources.py` upload: for an existing account, upsert `(acc.id, ent.id,
   'csv', now)`; a row that re-states an existing link bumps `last_seen_at`.
-  **What happens to the other CSV links of that account is the product
-  decision**: the file is a snapshot of the source, so a re-upload should
-  retire `'csv'` links the file no longer states (counted as
-  `entitlements_retired`, never deleted - same rule as everywhere else), or
-  the file is a set of rows and links accumulate. The CSV cannot express
-  "remove" otherwise. I propose: retire, and report it - a file that drops a
-  row is the only signal the upload has.
+  **A re-upload retires**: the file is a snapshot of the source, and a file
+  that drops a row is the only "remove" signal the upload has, so `'csv'`
+  links of that account the file no longer states are left in place with
+  their older `last_seen_at` - stale, exactly as in stage A - and counted as
+  `entitlements_retired`. Nothing is deleted. (Accumulating instead was
+  considered and rejected: the export would then list entitlements no file
+  states.) `'connector'` rows are never touched.
 - `entitlements_superseded` goes to 0 by construction (nothing is replaced)
   and the field is **kept** in the response, documented as always 0 in this
   version and removed in the next - an API field is a contract.
 - API shape: `GET /api/sources/{id}/accounts` gains `entitlements: [name,
-  ...]` next to `entitlement_name` (kept for one version, equal to the first
-  name or null - the value it would have had). The accounts CSV export gains
-  an `entitlements` column with `|`-joined names, sorted, so a re-upload of
-  the export round-trips once the upload reads a multi-value cell (comma
-  is unsafe in CSV; the upload already splits on nothing today, so this is
-  new parsing and gets its own test).
-- Then the later migration drops `accounts.entitlement_id` and the union.
+  ...]` (non-stale links, sorted) next to `entitlement_name` (kept for one
+  version: the first of those names, or null - the value it would have had).
+- Export: **one row per link**, a separate `account_entitlements.csv`
+  (`source, account_value, entitlement_name, path, last_seen_at`), rather
+  than a multi-value cell in the accounts CSV. No separator to quote, no
+  multi-value parsing on re-upload, and the stale links are visible as rows
+  with an old `last_seen_at`. The accounts CSV keeps its single
+  `entitlement_name` column for one version.
+- Then the later migration drops `accounts.entitlement_id` and the helper's
+  union.
 
 ## 5. The amendment and the ask
 
@@ -242,12 +266,14 @@ item; the first sentences are unchanged):
 
 > 3. Accounts. ... An account holds zero or more entitlements through
 > `account_entitlements`, each link labelled with the path that stated it
-> (`csv` or `connector`) and carrying its own `last_seen_at`; a link is never
-> deleted while its account and entitlement exist - a snapshot that no longer
-> states it marks it stale. The CSV upload states the account's full set of
-> `csv` links per file; a connector sync states the account's full set of
-> `connector` links per snapshot. A person's access footprint is the set of
-> entitlements linked to their linked accounts.
+> (`csv` or `connector`) and carrying its own `last_seen_at`. A link is never
+> deleted while its account and entitlement exist; a snapshot that no longer
+> states it leaves it in place with an older `last_seen_at`, and such a stale
+> link is **not held** - no evaluation, report or export counts it. The CSV
+> upload states the account's full set of `csv` links per file; a connector
+> sync states the account's full set of `connector` links per snapshot. A
+> person's access footprint is the set of non-stale entitlements linked to
+> their linked accounts.
 
 The owner paragraph (one yes or no):
 
@@ -257,31 +283,34 @@ The owner paragraph (one yes or no):
 > the SoD engine - which reads that one column - cannot see any
 > connector-sourced account at all; only CSV-uploaded accounts are evaluated
 > for segregation-of-duties risk. We propose a link table (account ↔
-> entitlement, many per account) in two steps. Step 1 is additive and needs
-> no change to REQUIREMENTS: connector sync writes the links it already
-> computes, and SoD reads them - closing the blind spot. Step 2 changes the
-> CSV upload to store every entitlement a file states (today a second row for
-> the same account replaces the first, reported as
-> `entitlements_superseded`) and amends REQUIREMENTS 3.3 to the text in the
-> design note. The migration is additive: existing data is carried over, the
+> entitlement, many per account) in two steps, under one amendment of
+> REQUIREMENTS 3.3. Step 1: connector sync writes the links it already
+> computes, and SoD reads them - closing the blind spot. Be aware of what that
+> means: from then on, campaign previews flag every connector account that
+> holds both sides of a rule, which they do not today. Step 2: the CSV upload
+> stores every entitlement a file states (today a second row for the same
+> account replaces the first, reported as `entitlements_superseded`) and
+> retires the links a re-upload no longer states. Links are never deleted -
+> a link the latest snapshot does not state stays as a stale row that nothing
+> counts. The migration is additive: existing data is carried over, the
 > stack's volume needs no rebuild, and the only cost is that links created
-> after it would not survive a downgrade. **May we take step 1 now, and do
-> you ratify step 2's wording of 3.3?**
+> after it would not survive a downgrade. **Do you ratify the amended 3.3
+> above, and may we then take step 1?**
 
-## 6. Open questions for review
+## 6. Decisions taken in review
 
-1. Stage A without an amendment (section 4): right reading of 3.3, or does
-   "one entitlement reference" mean the rule?
-2. Stage B's retire-or-accumulate for CSV links (section 4): retire, as
-   proposed?
-3. Should `privilege_level` follow the link? Today it is per account and
-   the CSV row sets it; with many entitlements per account one of them
-   being `very_high` and another `low` makes the account-level value
-   ambiguous. REQUIREMENTS 3.5 defines privilege on the *entitlement*;
-   `accounts.privilege_level` is a convenience copy. Proposed: leave it
-   (the entitlement's own classification is the truth), note it in the
-   design, revisit if a report needs per-link privilege.
-4. The `entitlements` CSV export column and its `|` separator - or a
-   separate `account_entitlements.csv` export (one row per link), which
-   round-trips with no multi-value parsing at all? The second is simpler and
-   I lean to it; it changes the answer to stage B's upload parsing.
+1. Stage A does not ship without the amendment: an account with five links
+   carries five entitlement references whatever the legacy column says, and
+   stage A changes what the risk engine reports. Both stages are under the
+   one amendment.
+2. A re-upload retires the `'csv'` links it no longer states (stale, counted
+   `entitlements_retired`), it does not accumulate.
+3. `privilege_level` stays per account. REQUIREMENTS 3.5 defines privilege on
+   the entitlement and the account's value is a convenience copy; with many
+   links the copy is ambiguous (`very_high` on one, `low` on another). Left as
+   is, recorded here, revisited when a report needs per-link privilege.
+4. Export: one row per link in a separate `account_entitlements.csv`, no
+   multi-value cell; the single-value upload parser stays as it is.
+5. Stale links: never deleted, and **not held** - the filter lives in the one
+   shared helper every reader calls (`held_entitlements`, section 4), so a
+   removed group cannot keep flagging and no reader can forget the rule.

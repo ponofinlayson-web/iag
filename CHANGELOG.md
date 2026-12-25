@@ -78,8 +78,9 @@ All notable changes to IAG are documented here. Format follows
   link table and migration 0013 it proposes, the API and CSV shape after it,
   the draft wording of REQUIREMENTS 3.3 and the one-paragraph ask to the
   owner. A draft: REQUIREMENTS.md is not edited until the owner ratifies.
-  The proposal lands in two stages, connector sync first - that half is
-  additive and closes the SoD blind spot.
+  The proposal lands in two stages under one amendment - connector sync
+  first, which closes SoD's blind spot and is a change in what the risk
+  engine reports, and therefore the owner's to approve before it ships.
 
 - **Screenshot proof number.** `scripts/docs-forge/proof.py` derives a
   12-hex number from the committed screenshot manifest (file + sha1 per

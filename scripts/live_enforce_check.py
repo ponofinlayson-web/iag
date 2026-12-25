@@ -105,6 +105,39 @@ def psql(sql):
     return r.stdout.strip()
 
 
+def _deactivate_sod_rules_named(cookie, names):
+    """PUT is a full replace: resend each rule's own fields with is_active False."""
+    st, body, _ = call("GET", "/api/sod/rules", cookie=cookie)
+    assert st == 200, f"list sod rules {st}: {body}"
+    for r in body["items"]:
+        if r["name"] in names and r["is_active"]:
+            st, body, _ = call("PUT", f"/api/sod/rules/{r['id']}", cookie=cookie, body={
+                "name": r["name"], "description": r["description"],
+                "entitlement_a_id": r["entitlement_a_id"],
+                "entitlement_b_id": r["entitlement_b_id"],
+                "severity": r["severity"], "is_active": False})
+            assert st == 200, f"deactivate rule {r['name']} {st}: {body}"
+
+
+def delete_sources_by_prefix(cookie, prefix):
+    """Remove a previous run's proof sources through the API (the delete
+    cascades to accounts, catalog and sync runs). A 409 names the active SoD
+    rules on the source's catalog: deactivate them, retry once; the cascade
+    then removes them with the source."""
+    st, body, _ = call("GET", "/api/sources", cookie=cookie)
+    assert st == 200, f"list sources {st}: {body}"
+    for s in body["items"]:
+        if not s["name"].startswith(prefix):
+            continue
+        st, body, _ = call("DELETE", f"/api/sources/{s['id']}", cookie=cookie)
+        if st == 409:
+            detail = body.get("detail", "")
+            named = detail.split("rule(s): ", 1)[-1].split(". Deactivate", 1)[0]
+            _deactivate_sod_rules_named(cookie, {n.strip() for n in named.split(",")})
+            st, body, _ = call("DELETE", f"/api/sources/{s['id']}", cookie=cookie)
+        assert st == 200, f"delete source {s['id']} ({s['name']}) {st}: {body}"
+
+
 def docker_exec(container, argv):
     r = subprocess.run(["docker", "exec", container] + argv,
                        capture_output=True, text=True)
@@ -292,7 +325,9 @@ def enforce_cycle(campaign_name, rule_name, expect_result):
     return action
 
 
-# cleanup prior-run artifacts (psql: API delete has no cascade)
+# cleanup prior-run artifacts. Campaigns, reviews, remediation: psql (the API
+# has no cascade for them). Sources: the API delete (it cascades to accounts,
+# catalog and sync runs); a 409 (active SoD rule on the catalog) deactivates+retries.
 psql("DELETE FROM remediation_actions WHERE rule_id IN "
      "(SELECT id FROM remediation_rules WHERE name LIKE 'live-enforce-%')")
 psql("DELETE FROM remediation_rules WHERE name LIKE 'live-enforce-%'")
@@ -302,10 +337,7 @@ psql("DELETE FROM campaigns WHERE name LIKE '\\_\\_live\\_enforce\\_%' ESCAPE '\
 psql("DELETE FROM remediation_actions WHERE account_id IN "
      "(SELECT id FROM accounts WHERE data_source_id IN "
      "(SELECT id FROM data_sources WHERE name LIKE '\\_\\_live\\_enforce\\_%' ESCAPE '\\'))")
-for tbl in ("accounts", "sync_runs", "entitlements"):
-    psql(f"DELETE FROM {tbl} WHERE data_source_id IN "
-         "(SELECT id FROM data_sources WHERE name LIKE '\\_\\_live\\_enforce\\_%' ESCAPE '\\')")
-psql("DELETE FROM data_sources WHERE name LIKE '\\_\\_live\\_enforce\\_%' ESCAPE '\\'")
+delete_sources_by_prefix(cookie, "__live_enforce_")
 
 
 # ------------------------------------------------- 1. source + connector

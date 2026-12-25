@@ -138,6 +138,16 @@ All notable changes to IAG are documented here. Format follows
 
 ### Build
 
+- **The live-proof scripts delete their sources through the API.**
+  `live_ldap_check.py` and `live_enforce_check.py` cleaned up a previous
+  run's proof sources with psql - the workaround from when `DELETE
+  /api/sources/{id}` answered 500 instead of cascading. The API cascades
+  now (accounts, catalog, sync runs), so the scripts use it: a `409` names
+  the active SoD rules on the source's catalog, and the scripts deactivate
+  those rules and retry once. psql remains only for what the API has no
+  cascade for (campaigns, reviews, remediation). The two cleanup helpers are
+  exercised against the real app in `tests/test_live_scripts_cleanup.py`.
+
 - **The SQLite foreign-key pragma is bound to the engine it serves.** The
   `connect` listener that runs `PRAGMA foreign_keys=ON` was registered on
   the `Engine` class - so it fired for every engine in the process - and

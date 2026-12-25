@@ -13,7 +13,6 @@ import time
 import urllib.request
 
 BASE = os.environ.get("IAG_BASE_URL", "http://localhost:8090")
-DB = os.environ.get("IAG_DB_CONTAINER", "iag-db")
 GLAUTH_C = os.environ.get("IAG_GLAUTH_CONTAINER", "iag-glauth")
 PW = os.environ.get("IAG_BOOTSTRAP_ADMIN_PASSWORD", "")
 SRC_NAME = "__live_ldap_connector__"
@@ -46,14 +45,37 @@ def call(method, path, body=None, cookie=None):
         return e.code, parsed, ""
 
 
-def psql(sql):
-    r = subprocess.run(
-        ["docker", "exec", DB, "psql", "-U", "iag_migrate", "-d", "iag", "-tAc", sql],
-        capture_output=True, text=True,
-    )
-    if r.returncode != 0:
-        raise RuntimeError(f"psql failed: {r.stderr}")
-    return r.stdout.strip()
+def _deactivate_sod_rules_named(cookie, names):
+    """PUT is a full replace: resend each rule's own fields with is_active False."""
+    st, body, _ = call("GET", "/api/sod/rules", cookie=cookie)
+    assert st == 200, f"list sod rules {st}: {body}"
+    for r in body["items"]:
+        if r["name"] in names and r["is_active"]:
+            st, body, _ = call("PUT", f"/api/sod/rules/{r['id']}", cookie=cookie, body={
+                "name": r["name"], "description": r["description"],
+                "entitlement_a_id": r["entitlement_a_id"],
+                "entitlement_b_id": r["entitlement_b_id"],
+                "severity": r["severity"], "is_active": False})
+            assert st == 200, f"deactivate rule {r['name']} {st}: {body}"
+
+
+def delete_sources_by_prefix(cookie, prefix):
+    """Remove a previous run's proof sources through the API (the delete
+    cascades to accounts, catalog and sync runs). A 409 names the active SoD
+    rules on the source's catalog: deactivate them, retry once; the cascade
+    then removes them with the source."""
+    st, body, _ = call("GET", "/api/sources", cookie=cookie)
+    assert st == 200, f"list sources {st}: {body}"
+    for s in body["items"]:
+        if not s["name"].startswith(prefix):
+            continue
+        st, body, _ = call("DELETE", f"/api/sources/{s['id']}", cookie=cookie)
+        if st == 409:
+            detail = body.get("detail", "")
+            named = detail.split("rule(s): ", 1)[-1].split(". Deactivate", 1)[0]
+            _deactivate_sod_rules_named(cookie, {n.strip() for n in named.split(",")})
+            st, body, _ = call("DELETE", f"/api/sources/{s['id']}", cookie=cookie)
+        assert st == 200, f"delete source {s['id']} ({s['name']}) {st}: {body}"
 
 
 # --- preconditions -------------------------------------------------------
@@ -70,11 +92,9 @@ assert st == 200, f"login {st}: {body}"
 cookie = cookie.split(";")[0] if cookie else ""
 assert cookie, "no session cookie"
 
-# psql cleanup of any previous proof source (API delete has no cascade)
-for tbl in ("accounts", "sync_runs", "entitlements"):
-    psql(f"DELETE FROM {tbl} WHERE data_source_id IN "
-         "(SELECT id FROM data_sources WHERE name LIKE '__live_ldap_connector%')")
-psql("DELETE FROM data_sources WHERE name LIKE '__live_ldap_connector%'")
+# cleanup of a previous proof source: the API delete cascades (accounts,
+# catalog, sync runs); a 409 (active SoD rule on the catalog) deactivates+retries
+delete_sources_by_prefix(cookie, SRC_NAME)
 
 st, body, _ = call("POST", "/api/sources", {"name": SRC_NAME, "source_type": "ldap"}, cookie=cookie)
 assert st == 200, f"create source {st}: {body}"
@@ -110,19 +130,27 @@ while time.time() < deadline:
     time.sleep(2)
 assert status == "done", f"run did not finish: {detail}"
 print(f"run done: {json.dumps(detail['stats'])}")
+# the bind account is a credential, never an identity: the connector skips it
+# by design (connectors.py, "The bind account is a credential, never an identity"),
+# so it is counted here - and its group must not be in the catalog below
+assert detail["stats"]["entries_skipped"] == 1, \
+    f"bind account not skipped: entries_skipped={detail['stats']['entries_skipped']}"
 
 st, body, _ = call("GET", f"/api/sources/{sid}/accounts?page_size=50", cookie=cookie)
 assert st == 200, f"accounts {st}: {body}"
 vals = {a["account_value"]: a for a in body["items"]}
-# svc-iag (bind account) is a posixAccount too and will be synced — expected
+# svc-iag (bind account) is a posixAccount too but is skipped by design - not here
 assert "lp-alice" in vals and "lp-bob" in vals, f"accounts missing: {list(vals)}"
+assert "svc-iag" not in vals, "bind account synced as an identity"
 print(f"accounts verified: {sorted(vals)}")
 
 st, body, _ = call("GET", f"/api/entitlements?source_id={sid}&page_size=100", cookie=cookie)
 assert st == 200, f"entitlements {st}: {body}"
 names = {e["name"] for e in body["items"]}
-# lp-alice: superheros + vpn + LiveProof-Admins (ou= groups -> RDN value)
-expected = {"superheros", "vpn", "LiveProof-Admins", "svcaccts"}
+# lp-alice: superheros + vpn + LiveProof-Admins (ou= groups -> RDN value).
+# svcaccts is the bind account's group - absent because the bind account is skipped.
+expected = {"superheros", "vpn", "LiveProof-Admins"}
+assert "svcaccts" not in names, "bind account's group in the catalog - bind account was synced"
 missing = expected - names
 assert not missing, f"entitlements missing: {missing}; got {sorted(names)}"
 print(f"entitlement catalog verified: {sorted(names)}")

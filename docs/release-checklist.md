@@ -8,8 +8,10 @@ request or `HANDOFF.md` - no remembered numbers. `X.Y.Z` is the new version,
 ## 1. Release pull request (branch `release/vX.Y.Z`)
 
 - [ ] Every version surface says `X.Y.Z`: `backend/pyproject.toml`,
+      `backend/app/__init__.py` (`__version__` - the one place the code reads
+      it: FastAPI `version=`, `/api/health` and the OpenAPI document follow;
+      `tests/test_version.py` fails if it and `pyproject.toml` disagree),
       `frontend/package.json` and `frontend/package-lock.json` (two lines),
-      `backend/app/main.py` (FastAPI `version=` and `/api/health`),
       `README.md` (Status), `SECURITY.md` (supported versions),
       `docs/admin-guide.md` (title and the health row of the newest
       validation appendix).
@@ -43,8 +45,8 @@ request or `HANDOFF.md` - no remembered numbers. `X.Y.Z` is the new version,
       `gh run list --workflow "Release image" --limit 3` - wait for both jobs
       (about ten minutes). `verify` refuses a tag that differs from
       `backend/pyproject.toml`, a stale `backend/uv.lock`, or a version
-      `backend/app/main.py` does not name in both places (`FastAPI(version=)`
-      and `/api/health`); it runs the backend suite and the frontend build,
+      `backend/app/__init__.py` does not state (`__version__`, the code's one
+      source); it runs the backend suite and the frontend build,
       and writes the `BUILD_SUMMARY ... head=<sha>` line; `image` builds
       `ghcr.io/ponofinlayson-web/iag:X.Y.Z` (and `:sha-<12>`), pushes it with
       build provenance, pulls it back and fails unless `/api/health` answers

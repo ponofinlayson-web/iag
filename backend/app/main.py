@@ -12,6 +12,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from app import __version__
 from app.core.settings import Settings
 from app.core.scim import ScimError
 from app.routers import apikeys, audit, auth, campaigns, dashboard, entitlements, identities, remediation, reminders, reviews, risk, scim, sod, sources, syncs, users
@@ -53,7 +54,7 @@ async def lifespan(app: FastAPI):
             pass
 
 
-app = FastAPI(title="IAG", version="0.4.0", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+app = FastAPI(title="IAG", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
 
 
 def _openapi_with_bearer() -> dict:
@@ -139,7 +140,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
 
 @app.get("/api/health", tags=["system"])
 async def health():
-    return {"status": "ok", "service": "iag-api", "version": "0.4.0"}
+    return {"status": "ok", "service": "iag-api", "version": __version__}
 _static = Path(__file__).resolve().parent.parent / "static"
 if _static.is_dir():
     app.mount("/", StaticFiles(directory=str(_static), html=True), name="spa")

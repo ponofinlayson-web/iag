@@ -1,9 +1,9 @@
 name: iag
 
 # Every image is pinned by tag + digest. The digest is the manifest list's, so the
-# pin holds on every platform; a tag that moves upstream does not move this stack -
-# `docker compose pull` refuses until the digest is bumped. Dependabot's
-# `docker-compose` ecosystem (.github/dependabot.yml) bumps tag and digest together.
+# pin holds on every platform, and a pull fetches the bytes the digest names - a tag
+# that moves upstream does not move this stack. Dependabot's `docker-compose`
+# ecosystem (.github/dependabot.yml) bumps tag and digest together.
 
 services:
   iag-db:

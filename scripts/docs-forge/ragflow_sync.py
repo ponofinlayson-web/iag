@@ -1,11 +1,18 @@
 """Sync the repo's user-facing docs into a RAGFlow dataset, idempotently (stdlib only).
 
 CLI: ragflow_sync.py --dataset iag-support [--repo DIR] [--files PATH ...] [--base-url URL]
-                      [--api-key-file FILE] [--prune] [--dry-run] [--poll-interval S] [--timeout S]
+                      [--api-key-file FILE] [--prune] [--dry-run] [--adopt] [--poll-interval S] [--timeout S]
 
 A run:
 1. finds the dataset by name (GET /api/v1/datasets) or creates it (POST /api/v1/datasets:
-   embedding BAAI/bge-small-en-v1.5@Builtin, the built-in "general" parser - the API default);
+   embedding BAAI/bge-small-en-v1.5@Builtin, the built-in "general" parser - the API default).
+   The script writes only to a dataset it manages, i.e. one whose description carries the marker
+   "managed_by=ragflow_sync": a dataset it creates is marked right after the create
+   (PUT /api/v1/datasets/{id} {"description": ...} - the create endpoint refuses that field), and an
+   existing dataset without the marker is refused with exit code 2 before any write, saying what
+   the run would have done. --adopt marks it (the marker sentence is appended to a description a
+   human wrote, never replacing it) and goes on. --dry-run marks nothing, but says whether a real
+   run would be refused;
 2. lists its documents and compares each with a local file by name and sha256. The name is
    stable: "iag-" + the repo-relative path with "/" and "\\" as "-" (docs/admin-guide.md ->
    iag-docs-admin-guide.md). The sha256 is the document's meta_fields.sha256, written at upload;
@@ -48,6 +55,14 @@ CONTAINER_CRED_DIR = "/home/openhands/.openhands/integrations"
 CONTAINER_BASE_URL = "http://host.docker.internal:9380"
 TERMINAL_RUNS = ("DONE", "FAIL", "CANCEL")
 INGESTION_TERMINAL = {"COMPLETED": "DONE", "FAILED": "FAIL", "STOPPED": "CANCEL"}  # 1.1.0's names for the same states
+# The script writes only to a dataset whose description carries MANAGED_MARKER. A dataset has no
+# meta_fields in RAGFlow 1.1.0, and the create endpoint refuses "description" (dataset.go's
+# createDatasetAllowedFields) - so the marker goes in with the update endpoint right after a create.
+MANAGED_MARKER = "managed_by=ragflow_sync"
+MANAGED_SENTENCE = (MANAGED_MARKER + ": documents named iag-* in this dataset are added, replaced (deleted,"
+                    " uploaded and parsed) and, with --prune, deleted by scripts/docs-forge/ragflow_sync.py;"
+                    " documents with any other name are never touched.")
+REFUSED_EXIT = 2  # main()'s exit code for a dataset without the marker (1 is a failed sync)
 
 
 class SyncError(Exception):
@@ -211,6 +226,48 @@ def create_dataset(client, name: str) -> str:
     return data["id"]
 
 
+def is_managed(description) -> bool:
+    """A dataset is managed when its description carries the marker; a missing key or null is not
+    (a dataset nobody described answers "description": null, or no key at all)."""
+    return isinstance(description, str) and MANAGED_MARKER in description
+
+
+def description_after_mark(description) -> str | None:
+    """The description that marks the dataset: None when it already carries the marker (nothing to
+    send); the marker sentence when nobody wrote a description; a human's text - verbatim - with
+    the marker sentence appended."""
+    if is_managed(description):
+        return None
+    written = description if isinstance(description, str) else ""
+    return f"{written} {MANAGED_SENTENCE}" if written.strip() else MANAGED_SENTENCE
+
+
+def mark_dataset(client, dataset_id: str, description) -> str | None:
+    """PUT the description that carries the marker. -> the description written, or None when it
+    already carried the marker (no redundant write on every run). Only "description" is sent:
+    the update endpoint refuses a field it does not know ("Extra inputs are not permitted")."""
+    new = description_after_mark(description)
+    if new is not None:
+        _data(client.request("PUT", f"/api/v1/datasets/{dataset_id}", {"description": new}),
+              "set the dataset description")
+    return new
+
+
+def refusal_lines(dataset: str, dataset_id: str, p: dict, total: int) -> list[str]:
+    """The exit-2 message for an existing dataset without the marker: what the plan would have done,
+    the marker, and the way out. Nothing in it comes from the server's reply."""
+    if p["add"] or p["replace"] or p["prune"]:
+        would = f"add {len(p['add'])}, replace {len(p['replace'])}, prune {len(p['prune'])} of its {total} documents"
+    else:
+        would = "nothing to write today"
+    return [
+        f"refused: dataset {dataset} (id={dataset_id[:8]}) is not managed by this script - nothing was written",
+        f"   a real run would have written: {would}",
+        f"   this script only writes to a dataset whose description carries '{MANAGED_MARKER}'",
+        "   to mark this dataset and go ahead, re-run with --adopt (the marker is appended to its description)",
+    ]
+
+
 def list_documents(client, dataset_id: str) -> list:
     out, page = [], 1
     while True:
@@ -335,17 +392,21 @@ def execute(client, dataset_id: str, files: dict, remote: list, p: dict, out, in
     return wait_parsed(client, dataset_id, new, interval, timeout, out)
 
 
-def sync(client, dataset: str, files: dict, prune: bool = False, dry_run: bool = False, out=print,
-         poll_interval: float = 3.0, timeout: float = 600.0) -> dict:
-    """One run against one dataset. -> {"dataset_id", "created", "plan", "parsed", "ok"}."""
+def sync(client, dataset: str, files: dict, prune: bool = False, dry_run: bool = False, adopt: bool = False,
+         out=print, poll_interval: float = 3.0, timeout: float = 600.0) -> dict:
+    """One run against one dataset. -> {"dataset_id", "created", "plan", "parsed", "ok", "refused",
+    "marked"}: refused (exit REFUSED_EXIT) when the dataset exists without the marker and --adopt
+    was not given - nothing is sent but the two lists; marked when the description was written."""
     found = [d for d in list_datasets(client) if str(d.get("name", "")).casefold() == dataset.casefold()]
     if len(found) > 1:
         raise SyncError(f"{len(found)} datasets are named {dataset!r}")
-    created, remote = False, []
+    created, description, remote = False, None, []
     if found:
         dataset_id = found[0]["id"]
+        description = found[0].get("description")
         remote = list_documents(client, dataset_id)
-        state = f"id={dataset_id[:8]} existing, {len(remote)} document(s)"
+        state = f"id={dataset_id[:8]} existing, {len(remote)} document(s), " + (
+            "managed" if is_managed(description) else "NOT managed")
     elif dry_run:
         dataset_id, state = None, "missing - would be created"
     else:
@@ -364,19 +425,49 @@ def sync(client, dataset: str, files: dict, prune: bool = False, dry_run: bool =
         out(f"   prune    {name}")
     for name, why in p["keep"]:
         out(f"   keep     {name}  ({why})")
+    res = {"dataset_id": dataset_id, "created": created, "plan": p, "parsed": [], "ok": True,
+           "refused": False, "marked": False}
     if dry_run:
-        out("dry run: nothing written")
-        return {"dataset_id": dataset_id, "created": False, "plan": p, "parsed": [], "ok": True}
+        if found and not is_managed(description):
+            if adopt:
+                out(f"dry run: nothing written and nothing marked - a real run would first mark this dataset "
+                    f"('{MANAGED_MARKER}' appended to its description, --adopt), then write as planned")
+            else:
+                out(f"dry run: nothing written and nothing marked - without --adopt a real run on this dataset is "
+                    f"refused (its description does not carry '{MANAGED_MARKER}')")
+        else:
+            out("dry run: nothing written")
+        return res
+    if created:
+        try:
+            mark_dataset(client, dataset_id, None)  # before the first upload: an unmarked dataset gets no document
+        except SyncError as e:
+            raise SyncError(f"dataset {dataset} (id={dataset_id[:8]}) was created but not marked, so no document "
+                            f"was uploaded - mark it with --adopt and re-run: {e}") from e
+        res["marked"], how = True, "description set"
+    elif not is_managed(description):
+        if not adopt:
+            res["refused"] = True
+            for line in refusal_lines(dataset, dataset_id, p, len(remote)):
+                out(line)
+            return res
+        how = "marker appended to the existing description" if (description or "").strip() else "description set"
+        mark_dataset(client, dataset_id, description)
+        res["marked"] = True
+    if res["marked"]:
+        out(f"   marked {dataset} (id={dataset_id[:8]}) as managed: {how} ('{MANAGED_MARKER}' in its description)")
     parsed = execute(client, dataset_id, files, remote, p, out, poll_interval, timeout)
     ok = all(r["done"] for r in parsed)
     out(f"parsed {len(parsed)} document(s): " + ("all at progress 1" if ok else "NOT all at progress 1"))
-    return {"dataset_id": dataset_id, "created": created, "plan": p, "parsed": parsed, "ok": ok}
+    res.update(parsed=parsed, ok=ok)
+    return res
 
 
 def main(argv: list | None = None) -> int:
     ap = argparse.ArgumentParser(prog="ragflow_sync",
-                                 description="Sync repo docs into a RAGFlow dataset, idempotently.")
-    ap.add_argument("--dataset", required=True, help="dataset name: reused when it exists, created otherwise")
+                                 description="Sync repo docs into a RAGFlow dataset the script manages, idempotently.")
+    ap.add_argument("--dataset", required=True,
+                    help="dataset name: created when missing, reused when its description carries the marker (or --adopt)")
     ap.add_argument("--repo", default=default_repo(),
                     help="root the file paths are relative to (default: the repo holding this script)")
     ap.add_argument("--files", nargs="*", metavar="PATH",
@@ -385,6 +476,9 @@ def main(argv: list | None = None) -> int:
     ap.add_argument("--api-key-file", help="a file holding the API key (default: RAGFLOW_API_KEY, else the container's file)")
     ap.add_argument("--prune", action="store_true", help="delete iag- documents that are not in the file set")
     ap.add_argument("--dry-run", action="store_true", help="print the plan, write nothing")
+    ap.add_argument("--adopt", action="store_true",
+                    help="mark an existing dataset as managed (the marker sentence is appended to its description) "
+                         f"and sync; without it such a dataset is refused with exit code {REFUSED_EXIT}")
     ap.add_argument("--poll-interval", type=float, default=3.0, help="seconds between parse-status polls (default 3)")
     ap.add_argument("--timeout", type=float, default=600.0, help="seconds to wait for parsing (default 600)")
     args = ap.parse_args(argv)
@@ -393,11 +487,13 @@ def main(argv: list | None = None) -> int:
         for pat in missing:
             print(f"missing {pat}: in the default list, not under {args.repo} - not synced")
         base_url, key = credentials(args)
-        result = sync(Client(base_url, key), args.dataset, files, args.prune, args.dry_run,
+        result = sync(Client(base_url, key), args.dataset, files, args.prune, args.dry_run, adopt=args.adopt,
                       poll_interval=args.poll_interval, timeout=args.timeout)
     except SyncError as e:
         print(f"ragflow_sync: {e}", file=sys.stderr)
         return 1
+    if result["refused"]:
+        return REFUSED_EXIT
     return 0 if result["ok"] else 1
 
 

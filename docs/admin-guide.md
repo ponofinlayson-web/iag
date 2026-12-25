@@ -481,7 +481,12 @@ and `SPECS/feature-6-scim-provisioning-enforcement.md` for design.)*
 **Provisioning** — off until enabled + token generated (endpoints answer 503
 until then; audits record nothing). Point your IdP at
 `/api/scim/v2/Users` with `Authorization: Bearer <token>`. Supported:
-create/list(+filters)/PATCH(incl. `active`)/DELETE per RFC 7644. The IdP's
+create/list(+filters)/PATCH(incl. `active`)/DELETE per RFC 7644. Every
+`/api/scim/v2/*` response - the resources and the 400/401/404/409/503 error
+envelopes alike - is `application/scim+json` (RFC 7644 §3.1); the request body
+may be `application/scim+json` or `application/json`, and a body sent as
+anything else (or with no `Content-Type`) is refused with a 400 envelope and
+nothing is written. The IdP's
 `externalId` is the join key — pick a stable one (UPN/employee number), or
 records split. The token shows once; rotation revokes instantly. Turning a
 person off through SCIM (`active: false`, or DELETE) also disables their

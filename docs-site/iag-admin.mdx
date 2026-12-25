@@ -6,7 +6,7 @@ generated-by: docs-forge (from docs/admin-guide.md - do not edit)
 ---
 
 
-> **About this document.** This guide documents the *current state* of IAG as
+> **About this document.** This guide documents the _current state_ of IAG as
 > actually verified — not as designed. Every screenshot is a real capture from
 > the running application (the Identities, Users, Sources and Entitlements
 > screens from 2026-12-23, the rest from the 2026-08-28 capture run), and
@@ -88,20 +88,20 @@ Browser -> nginx (LB; no DB creds, no writes)
          -> iag-migrate (one-shot Alembic at boot; the only schema authority)
 ```
 
-| Layer | Choice | Why |
-|---|---|---|
-| API | FastAPI (Python 3.12), Pydantic v2 | contract-first schemas |
-| ORM / migrations | SQLAlchemy 2.x typed / Alembic | relational integrity, single schema authority |
-| DB | PostgreSQL 16 | one writer of truth |
-| Frontend | React 18 + TypeScript + Vite | typed contract mirroring Pydantic |
-| Proxy | nginx | stateless LB across 3 replicas |
-| Tests | pytest + httpx (SQLite) | no Docker needed for the suite |
+| Layer            | Choice                             | Why                                           |
+| ---------------- | ---------------------------------- | --------------------------------------------- |
+| API              | FastAPI (Python 3.12), Pydantic v2 | contract-first schemas                        |
+| ORM / migrations | SQLAlchemy 2.x typed / Alembic     | relational integrity, single schema authority |
+| DB               | PostgreSQL 16                      | one writer of truth                           |
+| Frontend         | React 18 + TypeScript + Vite       | typed contract mirroring Pydantic             |
+| Proxy            | nginx                              | stateless LB across 3 replicas                |
+| Tests            | pytest + httpx (SQLite)            | no Docker needed for the suite                |
 
 **The resilience contract [V]:** Postgres is the only durable state; replicas
 are stateless (signed, stateless session cookies — any replica validates any
 session, no session store); only the migrate container touches schema; if all
 replicas are down, nginx returns 502 and nothing writes; the audit chain is
-append-only and hash-chained; and fault tolerance is *tested, not assumed* —
+append-only and hash-chained; and fault tolerance is _tested, not assumed_ —
 `scripts/smoke.sh` kills a replica mid-service and expects continued service
 plus a still-valid chain. This was
 re-verified live (see Appendix A).
@@ -195,7 +195,7 @@ reads.
 - **Deactivate, don't delete.** Deactivating keeps the record and the audit
   trail, disables the person's login (if any) in the same step, and ends
   their live session on the next request. Inactive people stay listed
-  (Status column) so they can be reactivated; reactivating does *not*
+  (Status column) so they can be reactivated; reactivating does _not_
   re-enable the login - do that in Users. You cannot deactivate or delete
   your own identity.
 - **Off means off, whichever path.** The same cascade runs from the API
@@ -219,7 +219,7 @@ reads.
   `system_admin`, and treat `certification_admin` as the privileged role
   it is.
 - **Delete is for mistakes only.** A person with a login or linked accounts
-  answers 409, and the dialog offers *Deactivate instead*. A person with
+  answers 409, and the dialog offers _Deactivate instead_. A person with
   neither is removed and audited (`identity_deleted`).
 
 ![Identities](/screenshots/03-identities.png)
@@ -412,13 +412,13 @@ persists. Both were walked live **[V]**.
 
 ## 5. Roles and permissions
 
-| Role | Can do |
-|---|---|
-| system_admin | Everything: users, settings, sources, campaigns, audit |
+| Role                | Can do                                                   |
+| ------------------- | -------------------------------------------------------- |
+| system_admin        | Everything: users, settings, sources, campaigns, audit   |
 | certification_admin | Identities, sources, entitlements, campaigns; view audit |
-| reviewer | Assigned reviews, decisions, own profile |
-| auditor | Read-only: campaigns, reviews, audit logs, reports |
-| report_viewer | Read-only dashboards and campaign reports |
+| reviewer            | Assigned reviews, decisions, own profile                 |
+| auditor             | Read-only: campaigns, reviews, audit logs, reports       |
+| report_viewer       | Read-only dashboards and campaign reports                |
 
 Sessions are stateless signed tokens in an httpOnly cookie —
 `base64url(payload).hmac_sha256`, not a JWT and with no server-side session
@@ -479,7 +479,7 @@ allocator's number is the key to look for) and writes nothing either. **[V]**
 (keys absent from the request keep their stored value; blank clears) and
 validates it live before saving. The **secret is the one exception**: it is
 write-only, and an absent `secret` or an empty one both keep the stored
-secret byte-for-byte (nothing is re-sealed) — but a PUT still *opens* it,
+secret byte-for-byte (nothing is re-sealed) — but a PUT still _opens_ it,
 because the adapter validates the live bind with it; a wrong or rotated key
 therefore surfaces as a 400 at save time, not in a worker hours later. Only
 `DELETE /api/sources/{id}/connector` clears it —
@@ -493,7 +493,7 @@ config it loaded; only the next run is prevented. **[V]**
 **Where the secret is stored.** Never in plaintext. Each connector secret
 is sealed with `IAG_CONNECTOR_KEY` (Fernet, envelope `enc:v1:` in the
 `connector_secret` column) and opened only when a worker binds. The app
-refuses to *read* a value that is not a sealed envelope — it never falls
+refuses to _read_ a value that is not a sealed envelope — it never falls
 back to plaintext — so a database that skipped migration 0011 fails loudly
 at the first sync with "run `alembic upgrade head`". The API never returns
 the secret; the UI shows only whether one is set.
@@ -505,8 +505,8 @@ Sync workers run inside app replicas (never a separate writer) on
 
 ## 7. SCIM provisioning and enforcement
 
-*(Condensed from the original SCIM guide — see git history for the long form
-and `SPECS/feature-6-scim-provisioning-enforcement.md` for design.)*
+_(Condensed from the original SCIM guide — see git history for the long form
+and `SPECS/feature-6-scim-provisioning-enforcement.md` for design.)_
 
 **Provisioning** — off until enabled + token generated (endpoints answer 503
 until then; audits record nothing). Point your IdP at
@@ -557,6 +557,7 @@ restarts and waits for healthy. For an isolated (renamed) stack use
 `scripts/smoke.test.sh` with `BASE_URL`/`IAG_APP2_CONTAINER` exported.
 
 ### 8.4 Running an isolated clone (validated workflow)
+
 
 ```yaml
 # compose.test.yaml (in the clone)
@@ -654,13 +655,13 @@ by id. Both commands print ids only, never a secret.
 
 **All replicas crash-loop at boot: `IAG_SMTP_HOST set but missing:
 IAG_SMTP_USER, IAG_SMTP_PASSWORD`** — fail-fast settings validation. Setting
-*any* SMTP host requires user+password, even for a local sink that offers no
+_any_ SMTP host requires user+password, even for a local sink that offers no
 AUTH. Set both (dummy values are fine for a no-AUTH sink) and recreate.
 Consider upstream: warn instead of crash, or document on the knob. **[V]**
 
 **Compose from a clone touched the wrong stack** — the compose file pins
 project name `iag`, container names, and port 8090. Without the overlay
-(§8.4), `docker compose up` in a clone adopts the *live* project. Always use
+(§8.4), `docker compose up` in a clone adopts the _live_ project. Always use
 `-f compose.yaml -f compose.test.yaml` in clones.
 
 **`bash scripts/...` behaves oddly / env vars missing on Windows** — the
@@ -699,18 +700,18 @@ Environment: isolated clone `D:\iag-test` (branch `validation/test-isolation`,
 commit `c398464` + this guide), stack `iag-test` on port 8091, original
 production stack untouched throughout.
 
-| Check | Result |
-|---|---|
-| Backend suite (pytest, SQLite) | **290/290 passed** |
-| Stack boot | migrate → bootstrap → 3×app healthy → nginx 8091 |
-| Live proofs | **13/13 PASS** (11/13 in single-battery order; `report`+`remediation` pass solo on fresh volumes — ordering documented §8.5) |
-| Fault-tolerance smoke | **PASS** — replica killed, nginx served, chain valid, replica rejoined |
-| UI walkthrough (real browser) | login + all 13 views + campaign detail/report + dark theme — all render with live data |
-| Audit chain | `{"valid":true,"entries":177,"head":"3310dd78…"}` |
-| Health | `{"status":"ok","service":"iag-api","version":"0.3.0"}` |
-| Dashboard counters | 10 identities · 24 accounts · 11 unlinked · 11 privileged · 8 active campaigns · 31 pending reviews |
-| Campaigns | 10 total: 8 active, 1 completed, 1 cancelled |
-| API keys / users | 3 keys (audit-evidence rows retained by design) / 1 user |
+| Check                          | Result                                                                                                                       |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Backend suite (pytest, SQLite) | **290/290 passed**                                                                                                           |
+| Stack boot                     | migrate → bootstrap → 3×app healthy → nginx 8091                                                                             |
+| Live proofs                    | **13/13 PASS** (11/13 in single-battery order; `report`+`remediation` pass solo on fresh volumes — ordering documented §8.5) |
+| Fault-tolerance smoke          | **PASS** — replica killed, nginx served, chain valid, replica rejoined                                                       |
+| UI walkthrough (real browser)  | login + all 13 views + campaign detail/report + dark theme — all render with live data                                       |
+| Audit chain                    | `{"valid":true,"entries":177,"head":"3310dd78…"}`                                                                            |
+| Health                         | `{"status":"ok","service":"iag-api","version":"0.3.0"}`                                                                      |
+| Dashboard counters             | 10 identities · 24 accounts · 11 unlinked · 11 privileged · 8 active campaigns · 31 pending reviews                          |
+| Campaigns                      | 10 total: 8 active, 1 completed, 1 cancelled                                                                                 |
+| API keys / users               | 3 keys (audit-evidence rows retained by design) / 1 user                                                                     |
 
 Fixes contributed during validation (cherry-pickable): env-overridable
 container names in six live scripts; `live_remediation_check` contract fix +
@@ -721,23 +722,23 @@ binds; `smoke.test.sh`; this guide.
 Environment: local dev stack (compose project `iag`) on port 8090, Windows
 host, seeded with a synthetic 30-identity / 3-source / 40-account dataset.
 
-| Check | Result |
-| --- | --- |
-| Backend suite (pytest, SQLite) | **324/324 passed** (290 prior + 34 regression tests) |
-| Stack boot | `iag-db` healthy → migrate exited → 3× app healthy → nginx 8090 |
-| Health | `{"status":"ok","service":"iag-api","version":"0.3.0"}` |
-| Audit chain | `{"valid":true,"entries":121}` after a full campaign workflow |
-| Dashboard counters | 31 identities · 40 accounts · 0 unlinked · 19 privileged |
-| Source upload (duplicate account values) | 23 accounts, 17 entitlements, `entitlements_superseded: 5` — no 500 |
-| Reviewer resolution (`source_owner`) | preview `in_scope=40, will_create=40, skipped=0` |
-| Review decisions | revoke-without-comment → 400; revoke + bulk approve → 23/40 decided |
-| Authorization matrix | API key read 200 · write 403 · keys-manage-keys 403 · revoked 401 · anonymous 401 |
-| Must-change gate | 403 on every non-auth route until the password is changed |
-| Password-change rules | same password → 400 with the flag intact; five wrong `current_password` → 423; counters reset on a successful change |
-| Connector retype with a leftover secret | blanking every key empties the config but keeps the secret → retype still 409 until `DELETE …/connector` |
-| Connector lifecycle | retype while configured → 409; `DELETE …/connector` → retype 200; cleared source reports `configured: false` |
-| UI walkthrough (real browser) | all 15 routes render with zero console errors and zero failed API calls |
-| RBAC in the UI | reviewer sees Dashboard + Reviews only; forbidden routes render a bare 403 with no nav shell |
+| Check                                    | Result                                                                                                               |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Backend suite (pytest, SQLite)           | **324/324 passed** (290 prior + 34 regression tests)                                                                 |
+| Stack boot                               | `iag-db` healthy → migrate exited → 3× app healthy → nginx 8090                                                      |
+| Health                                   | `{"status":"ok","service":"iag-api","version":"0.3.0"}`                                                              |
+| Audit chain                              | `{"valid":true,"entries":121}` after a full campaign workflow                                                        |
+| Dashboard counters                       | 31 identities · 40 accounts · 0 unlinked · 19 privileged                                                             |
+| Source upload (duplicate account values) | 23 accounts, 17 entitlements, `entitlements_superseded: 5` — no 500                                                  |
+| Reviewer resolution (`source_owner`)     | preview `in_scope=40, will_create=40, skipped=0`                                                                     |
+| Review decisions                         | revoke-without-comment → 400; revoke + bulk approve → 23/40 decided                                                  |
+| Authorization matrix                     | API key read 200 · write 403 · keys-manage-keys 403 · revoked 401 · anonymous 401                                    |
+| Must-change gate                         | 403 on every non-auth route until the password is changed                                                            |
+| Password-change rules                    | same password → 400 with the flag intact; five wrong `current_password` → 423; counters reset on a successful change |
+| Connector retype with a leftover secret  | blanking every key empties the config but keeps the secret → retype still 409 until `DELETE …/connector`             |
+| Connector lifecycle                      | retype while configured → 409; `DELETE …/connector` → retype 200; cleared source reports `configured: false`         |
+| UI walkthrough (real browser)            | all 15 routes render with zero console errors and zero failed API calls                                              |
+| RBAC in the UI                           | reviewer sees Dashboard + Reviews only; forbidden routes render a bare 403 with no nav shell                         |
 
 Fixes contributed during validation:
 
@@ -768,18 +769,18 @@ from the branch, with migration `0010` (login session version) applied to a
 clone of the dev database; the UI walkthrough ran on a throwaway stack from
 the same image with a fresh database. Figures are copied from tool output.
 
-| Check | Result |
-| --- | --- |
-| Backend suite (pytest, SQLite) | **363/363 passed** (324 prior + 39 regression tests) |
-| Migration `0010` | fresh SQLite, an existing SQLite volume and the PostgreSQL clone all migrate; every login starts at version 0 |
+| Check                                              | Result                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend suite (pytest, SQLite)                     | **363/363 passed** (324 prior + 39 regression tests)                                                                                                                                                                                                                                                                                                                                                                       |
+| Migration `0010`                                   | fresh SQLite, an existing SQLite volume and the PostgreSQL clone all migrate; every login starts at version 0                                                                                                                                                                                                                                                                                                              |
 | UI walkthrough (Playwright, Chromium, real clicks) | **23/23 checks** — sign-in; header fits a 1280 viewport (no horizontal overflow, Logout visible); add, edit, deactivate, reactivate and delete an identity (manager typeahead, duplicate 409 in the dialog); new person with a login, taken username 409, forced password change; live session revoked, old cookie dead after re-enable; delete dialog focuses Cancel; own identity protected; `certification_admin` scope |
-| API calls during the walkthrough | the only non-2xx responses are the expected 401 / 403 / 409 of the guard acts |
-| Stack boot | migrate exited → 3× app healthy → nginx 8091 |
-| Health | `{"status":"ok","service":"iag-api","version":"0.3.0"}` |
-| Dashboard counters | 31 identities · 45 accounts · 5 unlinked · 19 privileged · 2 active campaigns · 0 pending reviews |
-| Audit chain | `{"valid":true,"entries":177}` |
-| API keys / users | 3 / 5 |
-| Screenshots | `03-identities.png`, `04-sources.png`, `05-entitlements.png` and `11-users.png` re-captured from this build (`docs-forge capture --only`); the other 13 are unchanged since 2026-08-28. A full capture was taken and reviewed frame by frame: this clone's thinner campaign, review and SoD data made those pages (empty queue, no rules) less illustrative than the 2026-08 frames of the same, unchanged screens |
+| API calls during the walkthrough                   | the only non-2xx responses are the expected 401 / 403 / 409 of the guard acts                                                                                                                                                                                                                                                                                                                                              |
+| Stack boot                                         | migrate exited → 3× app healthy → nginx 8091                                                                                                                                                                                                                                                                                                                                                                               |
+| Health                                             | `{"status":"ok","service":"iag-api","version":"0.3.0"}`                                                                                                                                                                                                                                                                                                                                                                    |
+| Dashboard counters                                 | 31 identities · 45 accounts · 5 unlinked · 19 privileged · 2 active campaigns · 0 pending reviews                                                                                                                                                                                                                                                                                                                          |
+| Audit chain                                        | `{"valid":true,"entries":177}`                                                                                                                                                                                                                                                                                                                                                                                             |
+| API keys / users                                   | 3 / 5                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Screenshots                                        | `03-identities.png`, `04-sources.png`, `05-entitlements.png` and `11-users.png` re-captured from this build (`docs-forge capture --only`); the other 13 are unchanged since 2026-08-28. A full capture was taken and reviewed frame by frame: this clone's thinner campaign, review and SoD data made those pages (empty queue, no rules) less illustrative than the 2026-08 frames of the same, unchanged screens         |
 
 Fixes contributed during validation are listed under `[0.4.0]` in
 `CHANGELOG.md`: one deactivation cascade that also ends sessions for good
@@ -809,13 +810,13 @@ from the release commit, and the backend suite plus the frontend build run
 with the container build script (`iag-build.sh`) on a fresh clone of that
 commit. Figures are copied from tool output.
 
-| Check | Result |
-| --- | --- |
-| Backend suite (pytest, SQLite) | `363 passed, 3 warnings in 226.51s (0:03:46)` |
-| Frontend build | `✓ built in 666ms` |
-| Build line | `BUILD_SUMMARY pytest_exit=0 frontend_exit=0 total_seconds=234 head=d463dd3` |
-| Health (three replicas on 8090) | `{"status":"ok","service":"iag-api","version":"0.4.0"}` |
-| Docs publish | the page and its screenshots only, through a pull request in the docs repo (`docs/release-checklist.md`, step 4) |
+| Check                           | Result                                                                                                           |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Backend suite (pytest, SQLite)  | `363 passed, 3 warnings in 226.51s (0:03:46)`                                                                    |
+| Frontend build                  | `✓ built in 666ms`                                                                                               |
+| Build line                      | `BUILD_SUMMARY pytest_exit=0 frontend_exit=0 total_seconds=234 head=d463dd3`                                     |
+| Health (three replicas on 8090) | `{"status":"ok","service":"iag-api","version":"0.4.0"}`                                                          |
+| Docs publish                    | the page and its screenshots only, through a pull request in the docs repo (`docs/release-checklist.md`, step 4) |
 
 The backend and frontend code at the tag is that of commit `d463dd3`; later
 commits on the release branch change documentation only.
@@ -832,17 +833,17 @@ rows through the API. Logs: `row36-source-delete-host.log` (8091) and
 `row36-source-delete-8090.log` (8090) in the cubicle briefs. Figures are
 copied from tool output.
 
-| Check | Result |
-| --- | --- |
-| Delete with two active rules on the catalog (CSV) | **409**, `Source is referenced by active SoD rule(s): __row36_R1_9e05df, __row36_R2_9e05df. Deactivate or retarget the rule(s) before deleting the source.` |
-| One rule deactivated through the API, delete again | **409**, naming the one rule still active (`__row36_R2_9e05df`) |
-| Both inactive, delete | **200** `{"ok": true}`; accounts and catalog rows counted in the database before `(1, 2)` — one account, two catalog rows — and after `(0, 0)`; `rules_left=0` |
-| Audit | `source_deleted` with `accounts_deleted: 1`, `entitlements_deleted: 2`, `rules_removed: ["__row36_R1_9e05df", "__row36_R2_9e05df"]` |
-| LDAP source, active rule on its groups, delete | **409**, `… __row36_R3_9e05df …` |
-| Rule deactivated, delete | **200**; after `(0, 0)`; audit `accounts_deleted: 2`, `entitlements_deleted: 3`, `rules_removed: ["__row36_R3_9e05df"]` |
-| Same proof on both stacks | `ROW36_PROOF A=409 B=409 C=200 C_audit=True D=200 D_audit=True` on 8091 and on 8090 |
-| Suite at the fix | `449 passed` (6 regression tests: cascade, 409 guard, audit counts) |
-| UI | the Sources page's **Delete** action drives this endpoint (confirmation states what goes; a 409 names the rules and offers the way to SoD Rules); proven by the UI walkthrough, Act 16, which runs in CI |
+| Check                                              | Result                                                                                                                                                                                                   |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Delete with two active rules on the catalog (CSV)  | **409**, `Source is referenced by active SoD rule(s): __row36_R1_9e05df, __row36_R2_9e05df. Deactivate or retarget the rule(s) before deleting the source.`                                              |
+| One rule deactivated through the API, delete again | **409**, naming the one rule still active (`__row36_R2_9e05df`)                                                                                                                                          |
+| Both inactive, delete                              | **200** `{"ok": true}`; accounts and catalog rows counted in the database before `(1, 2)` — one account, two catalog rows — and after `(0, 0)`; `rules_left=0`                                           |
+| Audit                                              | `source_deleted` with `accounts_deleted: 1`, `entitlements_deleted: 2`, `rules_removed: ["__row36_R1_9e05df", "__row36_R2_9e05df"]`                                                                      |
+| LDAP source, active rule on its groups, delete     | **409**, `… __row36_R3_9e05df …`                                                                                                                                                                         |
+| Rule deactivated, delete                           | **200**; after `(0, 0)`; audit `accounts_deleted: 2`, `entitlements_deleted: 3`, `rules_removed: ["__row36_R3_9e05df"]`                                                                                  |
+| Same proof on both stacks                          | `ROW36_PROOF A=409 B=409 C=200 C_audit=True D=200 D_audit=True` on 8091 and on 8090                                                                                                                      |
+| Suite at the fix                                   | `449 passed` (6 regression tests: cascade, 409 guard, audit counts)                                                                                                                                      |
+| UI                                                 | the Sources page's **Delete** action drives this endpoint (confirmation states what goes; a 409 names the rules and offers the way to SoD Rules); proven by the UI walkthrough, Act 16, which runs in CI |
 
 The regression tests are `backend/tests/test_source_delete.py`; the live
 scripts delete their proof sources through this API since #67.

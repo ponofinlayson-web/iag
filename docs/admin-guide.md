@@ -647,7 +647,7 @@ by id. Both commands print ids only, never a secret.
 
 ## 9. Troubleshooting
 
-User-facing errors - what sign-in, a source, a connector sync, SCIM or the people pages say, and the fix for each - are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md); this section keeps the operator and developer symptoms.
+User-facing errors - what sign-in, a source, a connector sync, SCIM or the people pages say, and the fix for each - are collected in `docs/TROUBLESHOOTING.md`, in the repository's `docs/` folder; this section keeps the operator and developer symptoms.
 
 **All replicas crash-loop at boot: `IAG_SMTP_HOST set but missing:
 IAG_SMTP_USER, IAG_SMTP_PASSWORD`** — fail-fast settings validation. Setting

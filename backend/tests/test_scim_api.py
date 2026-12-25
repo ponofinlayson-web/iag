@@ -236,13 +236,18 @@ def test_every_v2_response_carries_the_scim_media_type(admin_client):
     assert gone.status_code == 204 and gone.content == b"" and "content-type" not in gone.headers
 
     # N3 (review 068): an UNDEFINED v2 path - any method - is the SCIM 404 envelope
-    # in the SCIM media type, never FastAPI's {"detail": "Not Found"} / 405 in JSON
+    # in the SCIM media type, never FastAPI's {"detail": "Not Found"} / 405 in JSON.
+    # HEAD and OPTIONS are in the list too (review 071 R1); HEAD carries headers only.
     for method, path in (("get", "/api/scim/v2/Groups"), ("post", "/api/scim/v2/Groups"),
-                         ("patch", "/api/scim/v2/Groups/g1"), ("get", "/api/scim/v2/nope/deeper")):
-        kwargs = {} if method == "get" else {"json": {"userName": "x"}}
+                         ("patch", "/api/scim/v2/Groups/g1"), ("get", "/api/scim/v2/nope/deeper"),
+                         ("head", "/api/scim/v2/Groups"), ("options", "/api/scim/v2/Groups"),
+                         ("get", "/api/scim/v2"), ("get", "/api/scim/v2/")):
+        kwargs = {} if method in ("get", "head", "options") else {"json": {"userName": "x"}}
         r = getattr(admin_client, method)(path, headers=AUTH, **kwargs)
         assert r.status_code == 404 and _media_type(r) == SCIM_MEDIA, (method, path, r.text)
-        assert r.json()["schemas"] == [ERROR_URN] and r.json()["status"] == "404"
+        assert "allow" not in r.headers  # 405 + Allow: was the JSON answer this replaces
+        if method != "head":
+            assert r.json()["schemas"] == [ERROR_URN] and r.json()["status"] == "404"
 
     _set_scim(admin_client, enabled=False)
     off = admin_client.get("/api/scim/v2/Users")
@@ -255,10 +260,11 @@ def test_401_carries_the_scim_media_type(client):
     assert r.json()["schemas"] == [ERROR_URN]
     assert _media_type(r) == SCIM_MEDIA
     # the catch-all (N3) sits behind the same gate: a stranger gets the token
-    # error, never a hint about which paths exist
-    r = client.get("/api/scim/v2/Groups", headers={"Authorization": "Bearer wrong"})
-    assert r.status_code in (401, 503) and r.json()["schemas"] == [ERROR_URN]
-    assert _media_type(r) == SCIM_MEDIA
+    # error, never a hint about which paths exist - HEAD and OPTIONS included (071 R1)
+    for method in ("get", "head", "options"):
+        r = getattr(client, method)("/api/scim/v2/Groups", headers={"Authorization": "Bearer wrong"})
+        assert r.status_code in (401, 503) and _media_type(r) == SCIM_MEDIA, (method, r.status_code)
+        assert "allow" not in r.headers
 
 
 def test_the_console_endpoints_stay_application_json(admin_client):

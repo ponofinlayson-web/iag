@@ -95,6 +95,12 @@ app.include_router(scim.router)
 app.include_router(scim.admin_router)
 
 
+def _is_scim_v2(path: str) -> bool:
+    """The protocol surface: the bare prefix and everything under it. The admin
+    console's /api/scim/config and /api/scim/token are not under it."""
+    return path == "/api/scim/v2" or path.startswith("/api/scim/v2/")
+
+
 @app.exception_handler(ScimError)
 async def scim_error_handler(request: Request, exc: ScimError) -> JSONResponse:
     """RFC 7644 error envelope for every SCIM-surface failure, in the SCIM media
@@ -102,7 +108,7 @@ async def scim_error_handler(request: Request, exc: ScimError) -> JSONResponse:
     admin path that ever raised one would keep the console's application/json,
     the same rule the validation handler applies (so the media type follows the
     path, not the exception class)."""
-    response_class = ScimJsonResponse if request.url.path.startswith("/api/scim/v2/") else JSONResponse
+    response_class = ScimJsonResponse if _is_scim_v2(request.url.path) else JSONResponse
     return response_class(status_code=exc.status, content=exc.envelope(), headers=exc.headers)
 
 
@@ -119,7 +125,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
         first = exc.errors()[0] if exc.errors() else {}
         where = ".".join(str(p) for p in first.get("loc", []))
         envelope = ScimError(400, f"Invalid request body at {where}: {first.get('msg', 'validation error')}")
-        response_class = ScimJsonResponse if request.url.path.startswith("/api/scim/v2/") else JSONResponse
+        response_class = ScimJsonResponse if _is_scim_v2(request.url.path) else JSONResponse
         return response_class(status_code=envelope.status, content=envelope.envelope())
     response = await request_validation_exception_handler(request, exc)
     detail = json.loads(response.body)["detail"]

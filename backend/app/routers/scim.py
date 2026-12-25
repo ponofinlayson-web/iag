@@ -335,16 +335,28 @@ async def delete_user(scim_id: str, db: DbSession):
     return Response(status_code=204)
 
 
-@router.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+@router.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+                 include_in_schema=False)
 async def undefined_v2_path(path: str):
-    """Registered LAST, every method the surface speaks: each specific route
-    above wins on its own method. Without it an undefined /api/scim/v2 path
-    fell through to FastAPI's defaults - GET a 404, the other methods a 405 -
-    a {"detail": ...} body in application/json, the one response on the
-    surface that was neither the SCIM envelope nor the SCIM media type (goose
-    review 068 N3; the 405s are why this is not a GET route). It inherits the
-    router's bearer gate: a stranger learns nothing about which paths exist."""
+    """Registered LAST, every method the surface speaks - HEAD and OPTIONS
+    included (review 071 R1: named without them, both answered 405 in JSON
+    with an Allow: header): each specific route above wins on its own method.
+    Without it an undefined /api/scim/v2 path fell through to FastAPI's
+    defaults - a {"detail": ...} body in application/json, the one response
+    on the surface that was neither the SCIM envelope nor the SCIM media type
+    (review 068 N3; the 405s are why this is not a GET route). It inherits
+    the router's bearer gate: a stranger learns nothing about which paths
+    exist."""
     raise ScimError(404, f"No SCIM resource at /{path}")
+
+
+@router.api_route("", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"], include_in_schema=False)
+async def bare_v2_prefix():
+    """The bare prefix /api/scim/v2 itself: {path:path} needs at least one
+    character after the slash, so without this it still fell through to
+    FastAPI's {"detail": "Not Found"} in JSON (review 071 N4, measured here
+    as a 404, not a redirect). The same 404 envelope, the same gate."""
+    raise ScimError(404, "No SCIM resource at /api/scim/v2 - resources are /ServiceProviderConfig, /Users")
 
 
 # --- Management surface (Phase C): session-auth AdminUser, no bearer gate.

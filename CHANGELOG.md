@@ -16,11 +16,12 @@ All notable changes to IAG are documented here. Format follows
   `/api/scim/config` and `/api/scim/token` stay `application/json`. The RFC
   requires the server to answer `scim+json`, so a conformant IdP already
   accepts it; a client that strictly demands `application/json` back was
-  relying on our deviation. An undefined `/api/scim/v2/...` path (any method)
-  now answers the SCIM 404 envelope in that media type instead of FastAPI's
-  `{"detail": "Not Found"}` / 405 in `application/json`, behind the same
-  bearer gate; the media type follows the path, not the exception class - a
-  `ScimError` raised outside `/api/scim/v2/` would still answer JSON.
+  relying on our deviation. An undefined `/api/scim/v2/...` path - the bare
+  prefix included, any method, `HEAD` and `OPTIONS` too - now answers the SCIM
+  404 envelope in that media type instead of FastAPI's
+  `{"detail": "Not Found"}` / 405 (+`Allow:`) in `application/json`, behind the
+  same bearer gate; the media type follows the path, not the exception class -
+  a `ScimError` raised outside `/api/scim/v2` would still answer JSON.
 
 ### Documentation
 

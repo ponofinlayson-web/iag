@@ -246,6 +246,7 @@ def test_every_v2_response_carries_the_scim_media_type(admin_client):
         r = getattr(admin_client, method)(path, headers=AUTH, **kwargs)
         assert r.status_code == 404 and _media_type(r) == SCIM_MEDIA, (method, path, r.text)
         assert "allow" not in r.headers  # 405 + Allow: was the JSON answer this replaces
+        assert not r.history, (method, path, [h.status_code for h in r.history])  # answered directly, never via a 307
         if method != "head":
             assert r.json()["schemas"] == [ERROR_URN] and r.json()["status"] == "404"
 

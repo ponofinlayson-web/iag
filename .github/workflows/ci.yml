@@ -56,7 +56,8 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
           echo "exit=$rc" >> "$GITHUB_OUTPUT"
-          # pytest -q's own count line ("441 passed, 3 warnings in 4.35s"); the last
+          # pytest -q's own count line (N passed ... in N.NNs - spelled with an N
+          # here so no grep for a result ever matches this comment); the last
           # non-empty line is the fallback when no count line was printed.
           last=$(grep -E '^[0-9]+ (passed|failed|error)' /tmp/pytest.log | tail -1)
           echo "last=${last:-$(grep -v '^\s*$' /tmp/pytest.log | tail -1)}" >> "$GITHUB_OUTPUT"

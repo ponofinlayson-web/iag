@@ -293,6 +293,12 @@ Segregation-of-duties rules: toxic entitlement combinations. Violations
 surface in campaign previews and review details (flagged rows), so reviewers
 see the risk before deciding.
 
+> **Note:** evaluation covers the one entitlement reference an account
+> carries from a CSV upload (4.3). Accounts created by connector sync carry
+> none (see the note in 4.3), so their group memberships are in the
+> entitlement catalog but are not evaluated against SoD rules yet; a rule can
+> only flag an account whose access came in through a file.
+
 ![SoD rules](screenshots/08-sod.png)
 
 ### 4.8 Remediation

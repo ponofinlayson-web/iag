@@ -202,6 +202,25 @@ def _strip_block_comments(text: str) -> str:
     return "".join(out)
 
 
+def _text_outside_braces(seg: str, brace: int) -> tuple[str, int]:
+    """The text of a JSX segment outside {...} expression containers, each container one hole, and
+    the {...} depth at the segment's end (a container may open on one line and close on a later one:
+    `{rows.map((r) => (\\n <tr>...` - its code is not text, on any of those lines)."""
+    out, i, n = [], 0, len(seg)
+    while i < n:
+        ch = seg[i]
+        if ch == "{":
+            if brace == 0:
+                out.append(" " + HOLE + " ")
+            brace += 1
+        elif ch == "}":
+            brace = max(0, brace - 1)
+        elif brace == 0:
+            out.append(ch)
+        i += 1
+    return "".join(out).strip(), brace
+
+
 def _ts_string_view(text: str) -> str:
     """Only the text a .ts/.tsx file shows a user, one expression each: a template literal's text
     (each ${...} a hole; may span lines), a string literal's text, or a run of JSX text between
@@ -210,10 +229,16 @@ def _ts_string_view(text: str) -> str:
     dropped - a doc line must not pin through a comment that happens to say the same words.
     A tag is found with a small line scanner, not a parser: an opening `<` is a tag only when it
     does not follow a word character, `)`, `]`, `.`, `,` or a quote (a generic: `request<T>(`, a
-    comparison: `a < b`), a closing `</` always is; the tag's `>` is the first one outside a
+    comparison: `a < b`), a closing `</` always is, a fragment `<>` / `</>` is one too; the tag's `>`
+    is the first one outside a
     {...} attribute - `onClick={() => x}` has a `>` that is not the tag's end - and a tag whose
     attributes span lines closes on a later line (self-closing included). Comments are dropped
-    first, outside literals: a `<Modal>` in a doc comment would open an element.
+    first, outside literals: a `<Modal>` in a doc comment would open an element. A {...} expression
+    container may span lines too; its code is not text on any of them, while an element nested in
+    it has its own text (`{rows.map((r) => (<tr><td>Cell</td></tr>))}`). A `//` is a comment outside
+    an element only, to the end of the line whatever it holds: inside an element it is text
+    (`<p>See the //edge case</p>`). A `{` or `}` inside a regex literal in a container is counted
+    as a brace (rare; regexes live at module level).
     One shape is not seen, and it fails loud (a quoted line is reported missing, never wrongly
     pinned on words that are not its own): a comparison written with spaces (`a < b && c > d`)
     reads as a tag from `< b` to `c >`, and the block's code reads as JSX text. Not in the tree
@@ -238,10 +263,11 @@ def _ts_string_view(text: str) -> str:
         """(name match, depth delta) when ln[i] is a `<` that opens or closes a JSX tag, else None.
         A closing `</` is always a tag (`first text</p>` closes right after a word); an opening `<`
         is one only when it does not follow a word character, `)`, `]`, `.`, `,` or a quote - a
-        generic (`request<T>(`) or a comparison (`a < b`)."""
+        generic (`request<T>(`) or a comparison (`a < b`). A fragment `<>` / `</>` is a tag too (the
+        same guard for `<>`; `<>` is never a generic): text directly inside one is text."""
         if ln[i] != "<":
             return None
-        m = re.match(r"<(/?)([A-Za-z][\w.]*)", ln[i:])
+        m = re.match(r"<(/?)>", ln[i:]) or re.match(r"<(/?)([A-Za-z][\w.]*)", ln[i:])
         if not m:
             return None
         if not m.group(1) and i and (ln[i - 1].isalnum() or ln[i - 1] in NOT_BEFORE):
@@ -250,8 +276,8 @@ def _ts_string_view(text: str) -> str:
 
     def tag_end(ln: str, j: int, depth: int):
         """(index of the tag's `>`, the {...} depth at the line's end); -1 when the tag is not
-        closed on this line."""
-        k = j
+        closed on this line. A fragment's `>` is part of its match: j already sits past it."""
+        k = j - 1 if ln[j - 1:j] == ">" else j
         while k < len(ln):
             ch = ln[k]
             if ch == "{":
@@ -267,15 +293,16 @@ def _ts_string_view(text: str) -> str:
         return (k if k < len(ln) else -1), depth
 
     depth = 0  # JSX elements open at the end of the previous line
+    braces: list[int] = [0]  # {...} containers open at the end of the previous line, one count per open element
     prev_text = False  # did the previous line end inside a JSX text run?
     jsx_run = None  # the index in `out` of the run a continuation line joins
     in_tag = None  # a tag opened on an earlier line and not yet closed: (delta, brace depth)
     for ln in text.split("\n"):
-        # a string literal (not an import path: those are not user text)
-        if not re.match(r"\s*(import|export)\b", ln):
+        # a string literal, but not a module path: `import { a } from "./x"` / `export * from "./x"` /
+        # `import "./x.css"` show the user nothing (`export const OK = "All good"` is a message)
+        if not re.match(r"\s*(import|export)\b.*?\bfrom\s+[\"']|\s*import\s+[\"']", ln):
             out.extend(s for m in re.finditer(STR, ln) if (s := (m.group(1) if m.group(1) is not None else m.group(2))).strip())
         ln = re.sub(STR, " ", ln)
-        ln = re.sub(r"(?<![:\w])//.*$", " ", ln)  # a line comment (a URL's `//` follows `:`; literals are blank)
         pos, d, runs, is_text = 0, depth, [], False
         last_run = jsx_run
         found = in_tag is not None
@@ -287,16 +314,22 @@ def _ts_string_view(text: str) -> str:
                 prev_text, jsx_run = False, None
                 continue
             # a self-closing tag closes on its own `/>`, also when that is on a later line
-            d, pos, in_tag = d + (0 if ln[end - 1] == "/" else in_tag[0]), end + 1, None
+            d, pos, in_tag = d + (0 if in_tag[0] > 0 and ln[end - 1] == "/" else in_tag[0]), end + 1, None
         i = 0
         while i < len(ln):
+            # a `//` outside every element (and not a URL's) is a comment to the end of the line,
+            # whatever the comment holds - a `<Tag>` in it opens nothing. Inside an element `//` is
+            # text (`<p>See the //edge case</p>`)
+            if d == 0 and ln.startswith("//", i) and not (i and (ln[i - 1] == ":" or ln[i - 1].isalnum())):
+                ln = ln[:i]
+                break
             o = tag_open(ln, i)
             if not o:
                 i += 1
                 continue
             m, delta = o
             if i > pos and d > 0:
-                seg = re.sub(r"\{[^{}\n]*\}", " " + HOLE + " ", ln[pos:i]).strip()  # a {...}: a hole
+                seg, braces[-1] = _text_outside_braces(ln[pos:i], braces[-1])
                 if seg and _words(seg):  # a hole-only run is not text
                     runs.append(seg)
                     is_text = True
@@ -305,14 +338,20 @@ def _ts_string_view(text: str) -> str:
             if end == -1:
                 in_tag = (delta, bd)
                 break
-            if ln[end - 1] == "/":
+            if delta > 0 and ln[end - 1] == "/":  # self-closing; `</>` is a closing fragment
                 delta = 0
+            if delta > 0:
+                braces.append(0)  # an element nested in an open container has its own text
+            elif delta < 0 and len(braces) > 1:
+                braces.pop()
             d, pos, i = d + delta, end + 1, end + 1
         if in_tag is None and ln[pos:].strip() and d > 0:
-            seg = re.sub(r"\{[^{}\n]*\}", " " + HOLE + " ", ln[pos:]).strip()
+            seg, braces[-1] = _text_outside_braces(ln[pos:], braces[-1])
             if seg and _words(seg):
                 runs.append(seg)
                 is_text = True
+        if in_tag is not None:
+            braces[-1] = 0
         if runs:
             # one JSX text node may span lines: a line with no tag continues the previous run
             if prev_text and not found and last_run is not None:
@@ -320,7 +359,9 @@ def _ts_string_view(text: str) -> str:
             else:
                 out.extend(runs)
                 last_run = len(out) - 1
-        prev_text = is_text and d > 0
+        # the run is open at the line's end when the line ended in text or in holes only (`{" "}`
+        # between two text lines is a space); a line that ended on a tag closes it
+        prev_text = d > 0 and in_tag is None and ln[pos:].strip() != "" and (is_text or prev_text)
         jsx_run = last_run
         depth = max(0, d)
     joined = norm(" ".join(EXPR + " " + t + " " + EXPR for t in out if t.strip()))
@@ -779,22 +820,91 @@ def test_a_jsx_attribute_literal_is_user_text():
     assert _expressions(views["v.tsx"]) == [["Reminder", "outbox"], ["body"]], "the handler is not text"
 
 
+def test_a_slash_slash_inside_jsx_text_is_text():
+    """Found in review (2026-12-26): a `//` comment strip applied to every line cut
+    `<p>See the //edge case here</p>` to `See the` - a recall regression main's view did not have
+    (the three `//` in the tree outside URLs are trailing comments at depth 0, so no doc line moved;
+    the next one would have been reported missing). A `//` is a comment outside an element only."""
+    views = _views_of({"v.tsx": "<p>See the //edge case here</p>\n<p>\n  Also //here\n</p>\n"})
+    assert _expressions(views["v.tsx"]) == [["See", "the", "edge", "case", "here"], ["Also", "here"]]
+    assert pin("See the //edge case here", views) == "v.tsx"
+    # a trailing comment on a plain JS line is still dropped
+    views = _views_of({"v.tsx": 'const w = 56; // id, name column widths\nconst x = <p>text</p>;\n'})
+    assert not any("widths" in e for e in _expressions(views["v.tsx"])), "a depth-0 comment read as text"
+    # ... to the END of the line, whatever it holds: a `<Tag>` in a depth-0 comment opens nothing
+    # (the first cut stopped at the line's first tag, which was the comment's own `<p>`)
+    views = _views_of({"v.tsx": 'const a = 1; // <p>not text</p>\nconst m = "Keep me";\n'})
+    assert _expressions(views["v.tsx"]) == [["Keep", "me"]]
+    assert _expressions(_views_of({"v.tsx": "const x = <p>text</p>; // <b>note</b>\n"})["v.tsx"]) == [["text"]]
+    assert _expressions(_views_of({"v.tsx": "if (a < b) { // note <p>x</p>\n}\n"})["v.tsx"]) == []
+
+
+def test_a_multi_line_expression_containers_code_is_not_text():
+    """Found in review (2026-12-26): `{rows.map((r, i) => (` opens a {...} container that
+    closes lines later; its opening line and every code line of its body read as JSX text (3 of the
+    11 keyword-bearing expressions). The {...} depth is carried across lines, per open element - an
+    element nested in the container (`<tr><td>Cell text</td></tr>`) has its own text, which stays."""
+    views = _views_of({"v.tsx": "<tbody>\n  {rows.map((r, i) => (\n    <tr key={i}><td>Cell text</td></tr>\n  ))}\n</tbody>\n"})
+    assert _expressions(views["v.tsx"]) == [["Cell", "text"]], "the container's code is not text; the nested element's is"
+    # a ternary container whose branches are elements: both branches' text stays
+    views = _views_of({"v.tsx": "<div>\n  {loading ? (\n    <p>Loading.</p>\n  ) : (\n    <p>No sources yet. Create one.</p>\n  )}\n</div>\n"})
+    assert _expressions(views["v.tsx"]) == [["Loading"], ["No", "sources", "yet", "Create", "one"]]
+    assert pin("No sources yet. Create one.", views) == "v.tsx"
+    # a hole inside a text run still is one hole, and the text around it is text
+    views = _views_of({"v.tsx": "<p>\n  {count} items selected\n</p>\n"})
+    assert _expressions(views["v.tsx"]) == [[HOLE, "items", "selected"]]
+    assert pin("<count> items selected", views) == "v.tsx"
+
+
+def test_a_fragment_is_an_element():
+    """Found in review (2026-12-26): `<>` and `</>` opened and closed nothing to the scanner, so
+    with the container depth carried across lines the text DIRECTLY inside a fragment nested in a
+    container read as container code - Sources.tsx's Delete dialog lost `and` and `in the catalog`
+    (a real message; the 25 pins did not notice). At depth 0 the same blind spot lost text after a
+    sibling element on both views since #75. A fragment is a tag now, with its own {...} count."""
+    views = _views_of({"v.tsx": "<p>\n  {n != null && (\n    <>\n      and <strong>{n} entitlement</strong>{\" \"}\n      in the catalog\n    </>\n  )}\n</p>\n"})
+    assert _expressions(views["v.tsx"]) == [["and"], [HOLE, "entitlement", "in", "the", "catalog"]], "text directly inside a fragment in a container"
+    assert pin("and <n> entitlement in the catalog", views) == "v.tsx"
+    # at depth 0: text before and after a sibling element is text
+    views = _views_of({"v.tsx": "<>\n  Hello there\n  <span>y</span>\n  tail text\n</>\n"})
+    assert _expressions(views["v.tsx"]) == [["Hello", "there"], ["y"], ["tail", "text"]]
+    # a `<>` is never a generic, and the guard still holds for a `<` after a word or `)`
+    assert _expressions(_views_of({"v.tsx": "const a = b<>c;\n"})["v.tsx"]) == []
+
+
+def test_a_literal_on_an_export_line_is_user_text():
+    """Pre-existing on main, named in review (2026-12-26): the import-path skip was every
+    line starting with `import`/`export`, so `export const OK = "All good";` showed nothing. The skip
+    is the module path now: `... from "./x"`, `import "./x.css"`."""
+    views = _views_of({"v.tsx": 'import { a } from "./mod";\nexport * from "./other";\nimport "./x.css";\nexport const OK = "All good";\n'})
+    ex = _expressions(views["v.tsx"])
+    assert ["All", "good"] in ex, ex
+    assert not any("mod" in e or "other" in e or "css" in e for e in ex), "a module path read as text"
+
+
 def test_the_view_is_measured_on_the_real_tree():
-    """The numbers the view was accepted with (2026-12-26, main 906964c -> this view): expressions
-    2,670 -> 2,026, of which code read as text (a JS keyword in the expression) 459 -> 11, and
-    the 11 are a product literal with a keyword in it (`placeholder="e.g. siem-export"`) or a
-    type annotation line under an unclosed tag. Ceilings a little above today's: a view change that
-    reads more code as text fails here, not in a quieter number nobody recomputes."""
+    """The numbers the view was accepted with (2026-12-26, main e28993e -> this view): expressions
+    2,026 -> 1,868, of which code read as text (a JS keyword in the expression) 11 -> 8, and the 8 are
+    user text with a keyword word in it (`e.g. siem-export`, `… a CSV import`). The one-word
+    literals of type annotations on `export` lines (`tone?: "ok" | "warn"`) are in the view since the
+    import-path skip was narrowed to `... from "..."`; they are noise a doc line cannot pin on.
+    Ceilings a little above today's: a view change that reads more code as text fails here, not in
+    a quieter number nobody recomputes."""
     KW = {"const", "let", "return", "function", "async", "await", "import", "export", "if", "else", "try", "catch", "finally"}
     scripts = [n for n in source_files() if n.endswith((".ts", ".tsx"))]
     exprs = {n: _expressions(_view(n, open(os.path.join(ROOT, n), encoding="utf-8", errors="replace").read())) for n in scripts}
     total = sum(len(v) for v in exprs.values())
     keyword = sum(1 for v in exprs.values() for e in v if any(w in KW for w in e))
-    assert total <= 2200, f"the view grew: {total} expressions (2,026 on 2026-12-26)"
-    assert keyword <= 30, f"code read as text: {keyword} expressions carry a JS keyword (11 on 2026-12-26)"
-    # the largest views stay clean at the top: no function header reads as text
+    assert total <= 2000, f"the view grew: {total} expressions (1,868 on 2026-12-26)"
+    assert keyword <= 20, f"code read as text: {keyword} expressions carry a JS keyword (8 on 2026-12-26)"
+    # the largest views stay clean: no function header, no container's code line reads as text
     for name in ("frontend/src/views/Sources.tsx", "frontend/src/components/ui.tsx", "frontend/src/components/DataTable.tsx"):
-        assert not any(e and e[0] in ("export", "function") for e in exprs[name]), f"{name}: a function header reads as text again"
+        assert not any(e and e[0] in ("export", "function", "{", "rows", "resolved", "items") for e in exprs[name]), \
+            f"{name}: code reads as text again"
+    # real messages that a wrong depth once lost, each an assertion: a ternary's branch, and the
+    # text directly inside a fragment nested in a container (the Sources Delete dialog)
+    assert any("No" in e and "sources" in e for e in exprs["frontend/src/views/Sources.tsx"]), "a nested element's text was lost"
+    assert any("catalog" in e and "in" in e and "the" in e for e in exprs["frontend/src/views/Sources.tsx"]), "the fragment's text was lost"
 
 
 def test_unpinnable_marker_must_carry_a_reason():

@@ -235,7 +235,9 @@ def _ts_string_view(text: str) -> str:
     attributes span lines closes on a later line (self-closing included). Comments are dropped
     first, outside literals: a `<Modal>` in a doc comment would open an element. A {...} expression
     container may span lines too; its code is not text on any of them, while an element nested in
-    it has its own text (`{rows.map((r) => (<tr><td>Cell</td></tr>))}`). A `//` is a comment outside
+    it has its own text (`{rows.map((r) => (<tr><td>Cell</td></tr>))}`); the count is per open element
+    and a tag never reads it (a tag's own braces start at 0), so it survives a tag that spans lines.
+    A `//` is a comment outside
     an element only, to the end of the line whatever it holds: inside an element it is text
     (`<p>See the //edge case</p>`). A `{` or `}` inside a regex literal in a container is counted
     as a brace (rare; regexes live at module level).
@@ -313,8 +315,14 @@ def _ts_string_view(text: str) -> str:
                 in_tag = (in_tag[0], bd)
                 prev_text, jsx_run = False, None
                 continue
-            # a self-closing tag closes on its own `/>`, also when that is on a later line
-            d, pos, in_tag = d + (0 if in_tag[0] > 0 and ln[end - 1] == "/" else in_tag[0]), end + 1, None
+            # a self-closing tag closes on its own `/>`, also when that is on a later line; an element
+            # that opens here gets its own {...} count, as one that closed on its opening line does
+            delta = 0 if in_tag[0] > 0 and ln[end - 1] == "/" else in_tag[0]
+            if delta > 0:
+                braces.append(0)
+            elif delta < 0 and len(braces) > 1:
+                braces.pop()
+            d, pos, in_tag = d + delta, end + 1, None
         i = 0
         while i < len(ln):
             # a `//` outside every element (and not a URL's) is a comment to the end of the line,
@@ -350,8 +358,6 @@ def _ts_string_view(text: str) -> str:
             if seg and _words(seg):
                 runs.append(seg)
                 is_text = True
-        if in_tag is not None:
-            braces[-1] = 0
         if runs:
             # one JSX text node may span lines: a line with no tag continues the previous run
             if prev_text and not found and last_run is not None:
@@ -850,6 +856,10 @@ def test_a_multi_line_expression_containers_code_is_not_text():
     views = _views_of({"v.tsx": "<div>\n  {loading ? (\n    <p>Loading.</p>\n  ) : (\n    <p>No sources yet. Create one.</p>\n  )}\n</div>\n"})
     assert _expressions(views["v.tsx"]) == [["Loading"], ["No", "sources", "yet", "Create", "one"]]
     assert pin("No sources yet. Create one.", views) == "v.tsx"
+    # a tag whose attributes span lines, inside the container: the container's count must survive
+    # the tag (a reset at a line's end used to zero it, and `(null)}` read `null` as text)
+    views = _views_of({"v.tsx": "<p>\n  {items.length > 0 ? (\n    <Row\n      key={items.length}\n    />\n  ) : (null)}\n  tail\n</p>\n"})
+    assert _expressions(views["v.tsx"]) == [["tail"]], "the container's count did not survive a multi-line tag"
     # a hole inside a text run still is one hole, and the text around it is text
     views = _views_of({"v.tsx": "<p>\n  {count} items selected\n</p>\n"})
     assert _expressions(views["v.tsx"]) == [[HOLE, "items", "selected"]]
@@ -884,19 +894,25 @@ def test_a_literal_on_an_export_line_is_user_text():
 
 def test_the_view_is_measured_on_the_real_tree():
     """The numbers the view was accepted with (2026-12-26, main e28993e -> this view): expressions
-    2,026 -> 1,868, of which code read as text (a JS keyword in the expression) 11 -> 8, and the 8 are
-    user text with a keyword word in it (`e.g. siem-export`, `… a CSV import`). The one-word
-    literals of type annotations on `export` lines (`tone?: "ok" | "warn"`) are in the view since the
-    import-path skip was narrowed to `... from "..."`; they are noise a doc line cannot pin on.
-    Ceilings a little above today's: a view change that reads more code as text fails here, not in
-    a quieter number nobody recomputes."""
+    2,026 -> 1,870, of which code read as text (a JS keyword in the expression) 11 -> 8. The 8 are
+    product literals with a keyword word in their path or wording, not code: 3 API paths in
+    api/client.ts (`/api/identities/import`, `/api/identities/export`, `/api/audit/export`), 1
+    placeholder in ApiKeys.tsx (`e.g. siem-export`), 3 user texts in Identities.tsx (`if any`,
+    `CSV import` twice), 1 in Remediation.tsx (`catch all`). The one-word literals of type
+    annotations on `export` lines (`tone?: "ok" | "warn"`) are in the view since the import-path skip
+    was narrowed to `... from "..."`; they are noise a doc line cannot pin on. Ceilings a little
+    above today's: a view change that reads more code as text fails here, not in a quieter number
+    nobody recomputes."""
     KW = {"const", "let", "return", "function", "async", "await", "import", "export", "if", "else", "try", "catch", "finally"}
     scripts = [n for n in source_files() if n.endswith((".ts", ".tsx"))]
     exprs = {n: _expressions(_view(n, open(os.path.join(ROOT, n), encoding="utf-8", errors="replace").read())) for n in scripts}
     total = sum(len(v) for v in exprs.values())
-    keyword = sum(1 for v in exprs.values() for e in v if any(w in KW for w in e))
-    assert total <= 2000, f"the view grew: {total} expressions (1,868 on 2026-12-26)"
+    by_file = {n.split("/")[-1]: sum(1 for e in v if any(w in KW for w in e)) for n, v in exprs.items()}
+    keyword = sum(by_file.values())
+    assert total <= 2000, f"the view grew: {total} expressions (1,870 on 2026-12-26)"
     assert keyword <= 20, f"code read as text: {keyword} expressions carry a JS keyword (8 on 2026-12-26)"
+    # the 8, by file: a new keyword-bearing expression elsewhere is code read as text
+    assert {f: c for f, c in by_file.items() if c} == {"client.ts": 3, "ApiKeys.tsx": 1, "Identities.tsx": 3, "Remediation.tsx": 1}, by_file
     # the largest views stay clean: no function header, no container's code line reads as text
     for name in ("frontend/src/views/Sources.tsx", "frontend/src/components/ui.tsx", "frontend/src/components/DataTable.tsx"):
         assert not any(e and e[0] in ("export", "function", "{", "rows", "resolved", "items") for e in exprs[name]), \

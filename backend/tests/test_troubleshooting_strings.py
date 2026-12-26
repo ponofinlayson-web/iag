@@ -13,15 +13,15 @@ from `git ls-files` when git answers and the tree is a checkout; otherwise from 
 same exclusions - never a skip, because a skip would silence the check exactly where rotted
 strings go unnoticed.
 
-How a line is pinned (12 of the 26 lines on the day this was written are not literal substrings of
-the code - measured, brief 128). Each source file is reduced to a "string view": its string
+How a line is pinned (when this was written, 12 of the 26 lines were not literal substrings of
+the code). Each source file is reduced to a "string view": its string
 expressions in source order, each interpolation a HOLE, two expressions separated by a marker.
   .py      Python's own tokenizer: STRING tokens (quotes, prefixes and escapes decoded); an
            f-string's literal pieces with each {expression} a hole (3.12 tokenises f-strings as
            FSTRING_*, PEP 701); adjacent literals joined - implicit concatenation.
   .ts/.tsx only user text, one expression each: a template literal's text (each ${...} a hole), a
            string literal's text, a run of JSX text between tags (each {...} a hole). Identifiers and
-           comments are dropped, so a line cannot pin through a comment (brief 131).
+           comments are dropped, so a line cannot pin through a comment that says the same words.
 Both sides are split into words the same way (on anything that is not a word character), so
 punctuation never has to be matched. The doc line carries a PLACEHOLDER wherever it says a value
 goes (<placeholder>, ..., ...). The line pins when its words can be read off ONE string expression
@@ -32,15 +32,16 @@ of one file, in order:
     `IAG_CONNECTOR_KEY is required` because "IAG_CONNECTOR_KEY" is a string in that file;
     `{attribute} already exists` stands for `userName already exists` because "userName" is a dict
     key there. A fragment does not: a sibling message reworded but keeping its first words must
-    fail its own line (brief 133, probe 5); a renamed constant fails; a docstring is not a string.
+    fail its own line (found in review, 2026-12-25); a renamed constant fails; a docstring is not
+    a string.
   - a doc PLACEHOLDER absorbs a short run of view tokens up to the next doc word, or - when the
     rest of the expression is holes - the remaining doc words as one literal of the file (a
     constant inlined by name: {GENERATE_HINT}).
 A line quoting a JSON response body makes one claim per quoted token, each pinned by that same
 rule on its own: the serializer assembles the body from expressions in more than one file (the
 envelope keys are dict keys in core/scim.py, the detail text is raised in routers/scim.py), and a
-rotted detail must fail the body even when its words survive elsewhere (brief 131 - a bag of words
-passed exactly that). A token that is a pure placeholder (`"<error type>"`) or a pure number (the
+rotted detail must fail the body even when its words survive elsewhere (found in review, 2026-12-25:
+a bag of words passed exactly that). A token that is a pure placeholder (`"<error type>"`) or a pure number (the
 status code) describes a value and is not a claim. A leading `SomeError: ` is the traceback's
 label, not the string's, and is not pinned.
 A block no rule can pin - framework output, a rendered example - carries `<!-- unpinnable: <reason>
@@ -134,7 +135,8 @@ def _py_string_view(text: str) -> str:
     skip = {tokenize.NEWLINE, tokenize.NL, tokenize.INDENT, tokenize.DEDENT, tokenize.COMMENT,
             tokenize.ENCODING, tokenize.ENDMARKER}
     # a docstring is a bare STRING statement: not user text, and not a constant's value either - so
-    # a hole must not absorb doc words through a docstring that mentions a name (brief 131, probe 3)
+    # a hole must not absorb doc words through a docstring that mentions a name (found in review,
+    # 2026-12-25)
     layout = {tokenize.NL, tokenize.COMMENT, tokenize.ENCODING}
 
     def is_docstring(i: int) -> bool:
@@ -182,7 +184,7 @@ def _ts_string_view(text: str) -> str:
     """Only the text a .ts/.tsx file shows a user, one expression each: a template literal's text
     (each ${...} a hole; may span lines), a string literal's text, or a run of JSX text between
     tags (each {...} a hole; may span lines). Identifiers and comments are dropped - a doc line
-    must not pin through a comment that happens to say the same words (goose, brief 131).
+    must not pin through a comment that happens to say the same words.
     Regex, not a parser: a tag or a {...} is recognised within one line only, so a `>` inside a
     JSX attribute or a JS block opened on one line and closed far below cannot swallow text."""
     out: list[str] = []
@@ -191,28 +193,42 @@ def _ts_string_view(text: str) -> str:
     for m in re.finditer(r"`((?:[^`\\]|\\.)*)`", text, re.S):
         out.append(re.sub(r"\$\{[^{}]*\}", HOLE, m.group(1)))
     text = re.sub(r"`(?:[^`\\]|\\.)*`", " ", text, flags=re.S)
-    in_jsx = 0  # depth of JSX elements whose text we are inside of
-    prev_text = False  # was the previous line a JSX text run?
+    # a string literal: its quotes are not inside a word - an apostrophe in "don't" / "it's" is text
+    STR = r"""(?<![\w`])["']([^"'\n]*)["'](?![\w`])"""
+    TAG = re.compile(r"</?[A-Za-z][^<>\n]*>")
+    depth = 0  # JSX elements open at the end of the previous line
+    prev_text = False  # did the previous line end inside a JSX text run?
     for ln in text.split("\n"):
         # a string literal (not an import path: those are not user text)
         if not re.match(r"\s*(import|export)\b", ln):
-            for m in re.finditer(r"""["']([^"'\n]*)["']""", ln):
-                out.append(m.group(1))
-        ln = re.sub(r"""["'][^"'\n]*["']""", " ", ln)
+            out.extend(m.group(1) for m in re.finditer(STR, ln) if m.group(1).strip())
+        ln = re.sub(STR, " ", ln)
         ln = re.sub(r"\$\{[^{}]*\}", " " + HOLE + " ", ln)
         ln = re.sub(r"\{[^{}\n]*\}", " " + HOLE + " ", ln)
-        opens = len(re.findall(r"<[A-Za-z][^<>/]*>", ln)) + len(re.findall(r"<[A-Za-z][^<>]*/>", ln))
-        closes = len(re.findall(r"</[A-Za-z][^<>]*>", ln))
-        text_run = re.sub(r"<[^<>\n]*>", " ", ln).strip()
-        if in_jsx and text_run:
-            # one JSX text node may span lines: a line with no tag and no expression continues the
-            # previous text run - the same expression, joined
-            if prev_text and not opens and not closes and HOLE not in ln:
-                out[-1] = out[-1] + " " + text_run
+        # walk the line: text kept only where the element depth is > 0, i.e. between a tag's `>` and
+        # the next `<` inside the element; the depth at the line's end carries to the next line
+        pos, d, runs, is_text = 0, depth, [], False
+        for m in TAG.finditer(ln):
+            if m.start() > pos and d > 0:
+                seg = ln[pos:m.start()].strip()
+                if seg and _words(seg):  # a hole-only run is not text
+                    runs.append(seg)
+                    is_text = True
+            d += -1 if m.group(0).startswith("</") else (0 if m.group(0).endswith("/>") else 1)
+            pos = m.end()
+        if ln[pos:].strip() and d > 0:
+            seg = ln[pos:].strip()
+            if seg and _words(seg):  # a hole-only run is not text
+                runs.append(seg)
+                is_text = True
+        if runs:
+            # one JSX text node may span lines: a line with no tag continues the previous run
+            if prev_text and not TAG.search(ln) and out:
+                out[-1] = out[-1] + " " + " ".join(runs)
             else:
-                out.append(text_run)
-        prev_text = bool(in_jsx and text_run)
-        in_jsx = max(0, in_jsx + opens - closes)
+                out.extend(runs)
+        prev_text = is_text and d > 0
+        depth = max(0, d)
     joined = norm(" ".join(EXPR + " " + t + " " + EXPR for t in out if t.strip()))
     for _ in range(3):
         joined = joined.replace(HOLE + " ", HOLE).replace(" " + HOLE, HOLE)
@@ -305,8 +321,8 @@ def _aligns(doc: list[str], toks: list[str], strings: list[list[str]]) -> bool:
     """Can the doc's words be read off the view's tokens, in order, starting at any token?
     `strings` is the file's whole strings - each an expression without a hole, as words. A run a
     hole absorbs must be one of them EXACTLY (a constant's value, a dict key, a list element): a
-    fragment of a string is not a value the product shows (brief 133, probe 5 - a sibling message
-    reworded but keeping its first words lent them to the hole)."""
+    fragment of a string is not a value the product shows (found in review, 2026-12-25: a sibling
+    message reworded but keeping its first words lent them to the hole)."""
     def is_literal(run: list[str]) -> bool:
         return run in strings
 
@@ -512,13 +528,13 @@ def test_rules_on_the_shapes_the_real_file_has():
     # constants inlined into an f-string: the hole stands for a literal of the same file
     assert pin("IAG_CONNECTOR_KEY is required in env '<env>'. generate one with: python -c \"...\"", views) == "a.py"
     # ...but a docstring that mentions the name is not a literal's value: with the constant renamed
-    # the hole has nothing to absorb and the line fails, docstring or no docstring (probe 3, brief 131)
+    # the hole has nothing to absorb and the line fails, docstring or no docstring (found in review)
     renamed = {**views, "a.py": _py_string_view(
         'ENV_KEY = "IAG_CONNECTOR_KEY_V2"\nGENERATE_HINT = "generate one with: python -c \\"...\\""\n'
         'raise RuntimeError(f"{ENV_KEY} is required in env {env!r}. {GENERATE_HINT}")\n'
         '"""IAG_CONNECTOR_KEY is required in env - a docstring, not a value."""\n')}
     assert pin("IAG_CONNECTOR_KEY is required in env '<env>'. generate one with: python -c \"...\"", renamed) is None
-    # probe 5 (brief 133): a sibling message reworded but keeping its first words is an ordinary
+    # found in review: a sibling message reworded but keeping its first words is an ordinary
     # rot. "a unique value" is a FRAGMENT of the reworded sibling - a hole may not borrow it; the
     # doc's line of the reworded sibling itself fails, line 144 untouched
     sibling = {**views, "r.py": _py_string_view(
@@ -542,7 +558,7 @@ def test_rules_on_the_shapes_the_real_file_has():
     # for a literal of that file; the status code is not a token. "tree": more than one file.
     body = '{"schemas": ["urn:ietf:params:scim:api:messages:2.0:Error"], "status": "409", "detail": "userName already exists"}'
     assert pin(body, views) == "tree"
-    # the detail rotted in r.py ("is taken"): the body must fail as a whole - goose's probe, brief 131
+    # the detail rotted in r.py ("is taken"): the body must fail as a whole (found in review)
     rotted = {k: (v.replace("already exists", "is taken") if k == "r.py" else v) for k, v in views.items()}
     assert pin(body, rotted) is None
     assert pin('{"schemas": ["urn:ietf:params:scim:api:messages:2.0:Error"], "status": "409", "detail": "no such detail anywhere"}',
@@ -573,6 +589,51 @@ def test_a_renamed_constant_fails_the_pin():
     views = _views_of({"a.py": 'ENV_KEY = "IAG_CONNECTOR_KEY_V2"\nraise RuntimeError(f"{ENV_KEY} is required")\n'})
     assert pin("IAG_CONNECTOR_KEY is required", views) is None
     assert pin("IAG_CONNECTOR_KEY_V2 is required", views) == "a.py"
+
+
+def _pins_and_rots(source: str, doc_line: str, rot: tuple[str, str]) -> None:
+    """The .tsx `source` shows `doc_line` (it pins), and with `rot` applied to the source the same
+    doc line fails - the two halves of a rot probe, on the view alone."""
+    views = _views_of({"v.tsx": source})
+    assert pin(doc_line, views) == "v.tsx", (source, _expressions(views["v.tsx"]))
+    old, new = rot
+    assert source.count(old) == 1
+    rotted = _views_of({"v.tsx": source.replace(old, new)})
+    assert pin(doc_line, rotted) is None, f"{doc_line!r} still pins after {old!r} -> {new!r}"
+
+
+def test_a_single_line_jsx_element_is_in_the_view():
+    """Found in review (2026-12-25): the text of `<p>plain text here</p>` - open and close on one
+    line - was not in the view at all, so a doc line quoting it was reported missing although the
+    product shows it. The depth is tracked within the line now, not only at its end."""
+    _pins_and_rots("<p>plain text here</p>", "plain text here", ("plain text", "plain words"))
+    _pins_and_rots("<p>{label} is already in use</p>", "'<label>' is already in use",
+                   ("already in use", "already taken"))
+    # an element closed and reopened on one line: two runs, each its own expression
+    views = _views_of({"v.tsx": "<p>first text</p><p>second text</p>"})
+    assert _expressions(views["v.tsx"]) == [["first", "text"], ["second", "text"]]
+    assert pin("first text second text", views) is None  # not one expression
+
+
+def test_apostrophes_in_jsx_text_are_text():
+    """Found in review (2026-12-25): two apostrophes on one JSX text line (`don't worry, it's
+    fine`) were read as a quoted string, leaving `t worry, it`. A string literal's quotes must not
+    sit inside a word."""
+    _pins_and_rots("<p>don't worry, it's fine</p>", "don't worry, it's fine", ("worry", "fret"))
+    _pins_and_rots("<p>\n  don't worry, it's fine\n</p>", "don't worry, it's fine", ("worry", "fret"))
+    _pins_and_rots("<p>it's your password</p>", "it's your password", ("password", "passphrase"))
+    # a real string literal next to JSX text is still a string
+    views = _views_of({"v.tsx": 'const h = "Clear the connector config";\nconst x = <p>don\'t</p>;'})
+    assert pin("Clear the connector config", views) == "v.tsx"
+    assert pin("don't", views) == "v.tsx"
+
+
+def test_a_hole_only_jsx_run_is_not_an_expression():
+    """Found in review (2026-12-25): `<p>{label}</p>` emitted an expression of one hole. Harmless
+    while nothing can lend it words; tidy now so it never can."""
+    views = _views_of({"v.tsx": "<p>\n  {label}\n</p>\n<p>\n  {name}\n</p>"})
+    assert _expressions(views["v.tsx"]) == []
+    assert pin("<label>", views) == "no claim"
 
 
 def test_unpinnable_marker_must_carry_a_reason():

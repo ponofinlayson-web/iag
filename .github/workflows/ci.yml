@@ -35,7 +35,7 @@ jobs:
 
       - name: Install dependencies
         # The lock must equal pyproject: a stale one is red here, not
-        # re-resolved quietly by the next `uv run` (cubicle review 063, R1).
+        # re-resolved quietly by the next `uv run`.
         run: |
           uv lock --check
           uv sync --frozen
@@ -132,7 +132,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     # One run per ref at a time: a new push cancels the superseded run instead
-    # of racing two browser jobs (review 015, W3). The nightly gets its own
+    # of racing two browser jobs. The nightly gets its own
     # group: on a schedule github.ref is main's, and a shared group would let
     # the cron cancel a just-pushed run (or be cancelled by it).
     concurrency:

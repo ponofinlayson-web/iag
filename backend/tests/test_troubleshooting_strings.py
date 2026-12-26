@@ -180,54 +180,148 @@ def _py_string_view(text: str) -> str:
     return re.sub(r" {2,}", " ", joined).strip()
 
 
+def _strip_block_comments(text: str) -> str:
+    """/* ... */ removed, outside string literals (template pieces are blank already). A `<Tag>` in
+    a doc comment would otherwise open an element in the walk below."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch in "\"'":
+            j = i + 1
+            while j < n and text[j] != ch:
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:min(j, n) + 1])
+            i = j + 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            out.append(" ")
+            i = n if end == -1 else end + 2
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
 def _ts_string_view(text: str) -> str:
     """Only the text a .ts/.tsx file shows a user, one expression each: a template literal's text
     (each ${...} a hole; may span lines), a string literal's text, or a run of JSX text between
-    tags (each {...} a hole; may span lines). Identifiers and comments are dropped - a doc line
-    must not pin through a comment that happens to say the same words.
-    Regex, not a parser: a tag or a {...} is recognised within one line only, so a `>` inside a
-    JSX attribute or a JS block opened on one line and closed far below cannot swallow text."""
+    tags (each {...} a hole; may span lines). A string literal counts wherever it sits, a JSX
+    attribute included - `title="Reminder outbox"` is a message. Identifiers and comments are
+    dropped - a doc line must not pin through a comment that happens to say the same words.
+    A tag is found with a small line scanner, not a parser: an opening `<` is a tag only when it
+    does not follow a word character, `)`, `]`, `.`, `,` or a quote (a generic: `request<T>(`, a
+    comparison: `a < b`), a closing `</` always is; the tag's `>` is the first one outside a
+    {...} attribute - `onClick={() => x}` has a `>` that is not the tag's end - and a tag whose
+    attributes span lines closes on a later line (self-closing included). Comments are dropped
+    first, outside literals: a `<Modal>` in a doc comment would open an element.
+    One shape is not seen, and it fails loud (a quoted line is reported missing, never wrongly
+    pinned on words that are not its own): a comparison written with spaces (`a < b && c > d`)
+    reads as a tag from `< b` to `c >`, and the block's code reads as JSX text. Not in the tree
+    on 2026-12-26; the test `test_a_comparison_is_not_a_tag` names it."""
     out: list[str] = []
     # template literals first, from the whole text: they may span lines (DOTALL), and an escaped
     # backtick inside one is content, not its end
     for m in re.finditer(r"`((?:[^`\\]|\\.)*)`", text, re.S):
         out.append(re.sub(r"\$\{[^{}]*\}", HOLE, m.group(1)))
     text = re.sub(r"`(?:[^`\\]|\\.)*`", " ", text, flags=re.S)
-    # a string literal: its quotes are not inside a word - an apostrophe in "don't" / "it's" is text
-    STR = r"""(?<![\w`])["']([^"'\n]*)["'](?![\w`])"""
-    TAG = re.compile(r"</?[A-Za-z][^<>\n]*>")
+    # a string literal: its quotes are a PAIR - "..." or '...' with escapes honoured, so
+    # 'it is "quoted" here' is one literal and a fragment of it is not - and they do not sit
+    # inside a word: an apostrophe in "don't" / "it's" is text
+    STR = r"""(?<![\w`])"((?:[^"\n\\]|\\.)*)"(?![\w`])|(?<![\w`])'((?:[^'\n\\]|\\.)*)'(?![\w`])"""
+    # block comments go before the walk, outside string literals: a `<Modal>` in a doc comment would
+    # open an element and the code after it would read as text. (Line comments go per line below,
+    # after the line's literals are blanked, so a `//` inside a literal is content.)
+    text = _strip_block_comments(text)
+    NOT_BEFORE = ")].,'\""  # a `<` right after one of these is a generic or a comparison, not a tag
+
+    def tag_open(ln: str, i: int):
+        """(name match, depth delta) when ln[i] is a `<` that opens or closes a JSX tag, else None.
+        A closing `</` is always a tag (`first text</p>` closes right after a word); an opening `<`
+        is one only when it does not follow a word character, `)`, `]`, `.`, `,` or a quote - a
+        generic (`request<T>(`) or a comparison (`a < b`)."""
+        if ln[i] != "<":
+            return None
+        m = re.match(r"<(/?)([A-Za-z][\w.]*)", ln[i:])
+        if not m:
+            return None
+        if not m.group(1) and i and (ln[i - 1].isalnum() or ln[i - 1] in NOT_BEFORE):
+            return None
+        return m, -1 if m.group(1) else 1
+
+    def tag_end(ln: str, j: int, depth: int):
+        """(index of the tag's `>`, the {...} depth at the line's end); -1 when the tag is not
+        closed on this line."""
+        k = j
+        while k < len(ln):
+            ch = ln[k]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            elif ch in "\"'" and not depth:
+                q = ln.find(ch, k + 1)
+                k = q if q != -1 else len(ln)
+            elif ch == ">" and depth <= 0:
+                break
+            k += 1
+        return (k if k < len(ln) else -1), depth
+
     depth = 0  # JSX elements open at the end of the previous line
     prev_text = False  # did the previous line end inside a JSX text run?
+    jsx_run = None  # the index in `out` of the run a continuation line joins
+    in_tag = None  # a tag opened on an earlier line and not yet closed: (delta, brace depth)
     for ln in text.split("\n"):
         # a string literal (not an import path: those are not user text)
         if not re.match(r"\s*(import|export)\b", ln):
-            out.extend(m.group(1) for m in re.finditer(STR, ln) if m.group(1).strip())
+            out.extend(s for m in re.finditer(STR, ln) if (s := (m.group(1) if m.group(1) is not None else m.group(2))).strip())
         ln = re.sub(STR, " ", ln)
-        ln = re.sub(r"\$\{[^{}]*\}", " " + HOLE + " ", ln)
-        ln = re.sub(r"\{[^{}\n]*\}", " " + HOLE + " ", ln)
-        # walk the line: text kept only where the element depth is > 0, i.e. between a tag's `>` and
-        # the next `<` inside the element; the depth at the line's end carries to the next line
+        ln = re.sub(r"(?<![:\w])//.*$", " ", ln)  # a line comment (a URL's `//` follows `:`; literals are blank)
         pos, d, runs, is_text = 0, depth, [], False
-        for m in TAG.finditer(ln):
-            if m.start() > pos and d > 0:
-                seg = ln[pos:m.start()].strip()
+        last_run = jsx_run
+        found = in_tag is not None
+        if in_tag is not None:
+            # the continuation of a multi-line tag: nothing before its `>` is text
+            end, bd = tag_end(ln, 0, in_tag[1])
+            if end == -1:
+                in_tag = (in_tag[0], bd)
+                prev_text, jsx_run = False, None
+                continue
+            # a self-closing tag closes on its own `/>`, also when that is on a later line
+            d, pos, in_tag = d + (0 if ln[end - 1] == "/" else in_tag[0]), end + 1, None
+        i = 0
+        while i < len(ln):
+            o = tag_open(ln, i)
+            if not o:
+                i += 1
+                continue
+            m, delta = o
+            if i > pos and d > 0:
+                seg = re.sub(r"\{[^{}\n]*\}", " " + HOLE + " ", ln[pos:i]).strip()  # a {...}: a hole
                 if seg and _words(seg):  # a hole-only run is not text
                     runs.append(seg)
                     is_text = True
-            d += -1 if m.group(0).startswith("</") else (0 if m.group(0).endswith("/>") else 1)
-            pos = m.end()
-        if ln[pos:].strip() and d > 0:
-            seg = ln[pos:].strip()
-            if seg and _words(seg):  # a hole-only run is not text
+            found = True
+            end, bd = tag_end(ln, i + m.end(), 0)
+            if end == -1:
+                in_tag = (delta, bd)
+                break
+            if ln[end - 1] == "/":
+                delta = 0
+            d, pos, i = d + delta, end + 1, end + 1
+        if in_tag is None and ln[pos:].strip() and d > 0:
+            seg = re.sub(r"\{[^{}\n]*\}", " " + HOLE + " ", ln[pos:]).strip()
+            if seg and _words(seg):
                 runs.append(seg)
                 is_text = True
         if runs:
             # one JSX text node may span lines: a line with no tag continues the previous run
-            if prev_text and not TAG.search(ln) and out:
-                out[-1] = out[-1] + " " + " ".join(runs)
+            if prev_text and not found and last_run is not None:
+                out[last_run] = out[last_run] + " " + " ".join(runs)
             else:
                 out.extend(runs)
+                last_run = len(out) - 1
         prev_text = is_text and d > 0
+        jsx_run = last_run
         depth = max(0, d)
     joined = norm(" ".join(EXPR + " " + t + " " + EXPR for t in out if t.strip()))
     for _ in range(3):
@@ -634,6 +728,73 @@ def test_a_hole_only_jsx_run_is_not_an_expression():
     views = _views_of({"v.tsx": "<p>\n  {label}\n</p>\n<p>\n  {name}\n</p>"})
     assert _expressions(views["v.tsx"]) == []
     assert pin("<label>", views) == "no claim"
+
+
+def test_a_generic_parameter_is_not_a_tag():
+    """Found in review (2026-12-26): `request<T>(` was matched as a JSX tag. The element never
+    closed, and from there the code read as JSX text - `return toast('never shown')` became the
+    expression ['never', 'shown', 'return', 'toast']. A `<` after a word character, `)`, `]`, `.`,
+    `,` or a quote opens no tag."""
+    views = _views_of({"v.tsx": "async function f() {\n  const r = await request<T>('/x');\n  return toast('never shown');\n}\n"})
+    assert _expressions(views["v.tsx"]) == [["x"], ["never", "shown"]], "code after a generic is not text"
+    # the closing tag right after a word is a tag: the guard is for opening `<` only
+    assert _expressions(_views_of({"v.tsx": "<p>first text</p><p>second text</p>"})["v.tsx"]) == [["first", "text"], ["second", "text"]]
+
+
+def test_a_comparison_is_not_a_tag():
+    """`x<y && y>z` opened no tag under the old regex either (the `<` follows a word); it is here so
+    that the spaced form, when it appears, is a known failure and not a silent one: the rest of the
+    block reads as text, so a doc line quoting a literal in it pins - and a doc line quoting the
+    block's real JSX text is reported missing. Loud either way."""
+    views = _views_of({"v.tsx": "if (x<y && y>z) {\n  return toast('never shown');\n}\n"})
+    assert _expressions(views["v.tsx"]) == [["never", "shown"]]
+
+
+def test_a_jsx_run_continues_on_the_next_line_even_after_code():
+    """Found in review (2026-12-26): a continuation line was glued to out[-1] - the last expression,
+    which is the line's literal when the line carries one, not the JSX run being continued."""
+    views = _views_of({"v.tsx": "const x = <p>\n  text\n</p>;\nif (x<y && y>z) {\n  return toast('never shown');\n}\n"})
+    assert _expressions(views["v.tsx"]) == [["text"], ["never", "shown"]]
+    # the run itself still continues over a plain line
+    assert pin("first half and the second half", _views_of({"v.tsx": "<p>\n  first half\n  and the second half\n</p>"})) == "v.tsx"
+
+
+def test_a_literals_quotes_are_a_pair():
+    """Found in review (2026-12-26): `'it is "quoted" here'` emitted the fragment `quoted` as if it
+    were a whole string - a doc line could pin on a fragment. The quotes pair, escapes honoured; an
+    apostrophe inside "..." does not end the literal."""
+    views = _views_of({"v.tsx": "const m = 'it is \"quoted\" here';\nconst n = \"it's fine\";\n"})
+    assert _expressions(views["v.tsx"]) == [["it", "is", "quoted", "here"], ["it's", "fine"]]
+    assert pin("it is quoted here", views) == "v.tsx"
+
+
+def test_a_jsx_attribute_literal_is_user_text():
+    """A guard, not a fix: 39 attributes in the real tree carry a message (`title="Reminder outbox"`,
+    `placeholder="Why is this access being revoked?"`), and they have always been in the view as
+    string literals. This test is here so a future view that skips attribute values (a parser would
+    by default) fails here instead of losing 39 messages quietly. It passes on the old view too."""
+    _pins_and_rots('<Card title="Reminder outbox" onClose={() => { setX(1); }}>\n  <p>body</p>\n</Card>',
+                   "Reminder outbox", ("Reminder outbox", "Reminders outbox"))
+    views = _views_of({"v.tsx": '<Card title="Reminder outbox" onClose={() => { setX(1); }}>\n  <p>body</p>\n</Card>'})
+    assert _expressions(views["v.tsx"]) == [["Reminder", "outbox"], ["body"]], "the handler is not text"
+
+
+def test_the_view_is_measured_on_the_real_tree():
+    """The numbers the view was accepted with (2026-12-26, main 906964c -> this view): expressions
+    2,670 -> 2,026, of which code read as text (a JS keyword in the expression) 459 -> 11, and
+    the 11 are a product literal with a keyword in it (`placeholder="e.g. siem-export"`) or a
+    type annotation line under an unclosed tag. Ceilings a little above today's: a view change that
+    reads more code as text fails here, not in a quieter number nobody recomputes."""
+    KW = {"const", "let", "return", "function", "async", "await", "import", "export", "if", "else", "try", "catch", "finally"}
+    scripts = [n for n in source_files() if n.endswith((".ts", ".tsx"))]
+    exprs = {n: _expressions(_view(n, open(os.path.join(ROOT, n), encoding="utf-8", errors="replace").read())) for n in scripts}
+    total = sum(len(v) for v in exprs.values())
+    keyword = sum(1 for v in exprs.values() for e in v if any(w in KW for w in e))
+    assert total <= 2200, f"the view grew: {total} expressions (2,026 on 2026-12-26)"
+    assert keyword <= 30, f"code read as text: {keyword} expressions carry a JS keyword (11 on 2026-12-26)"
+    # the largest views stay clean at the top: no function header reads as text
+    for name in ("frontend/src/views/Sources.tsx", "frontend/src/components/ui.tsx", "frontend/src/components/DataTable.tsx"):
+        assert not any(e and e[0] in ("export", "function") for e in exprs[name]), f"{name}: a function header reads as text again"
 
 
 def test_unpinnable_marker_must_carry_a_reason():

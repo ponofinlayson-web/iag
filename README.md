@@ -1,5 +1,10 @@
 # IAG — Identity & Access Governance
 
+> **⚠️ DEPRECATED — no longer developed (2026-12-28).**
+> IAG was the first attempt at this application and is not being kept going. It has been
+> superseded by **[Simplified-IAM](https://github.com/ponofinlayson-web/simplified-iam)**,
+> the actively-developed clean-room successor. This repository is kept for reference only.
+
 A self-hosted identity and access governance application: ingest identities and
 their access from external sources, normalize it into an entitlement catalog,
 run certification campaigns over it, and keep a tamper-evident audit trail.

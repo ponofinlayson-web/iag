@@ -1,5 +1,10 @@
 # AGENTS.md — operating rules for agents working in this repo
 
+> **⚠️ DEPRECATED (2026-12-28):** IAG is no longer being developed — it has been
+> replaced by **Simplified-IAM** (`ponofinlayson-web/simplified-iam`). Do not start new work
+> here; treat this repo as reference only. See the Simplified-IAM repo and its `coord` board
+> and `TASKS.md`.
+
 You are a fresh agent session. This file is durable rules and hard-won
 knowledge. It does not change session to session. For current project
 state read, in order: `HANDOFF.md` (continuation point + ratified user
